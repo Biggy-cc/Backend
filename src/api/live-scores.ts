@@ -72,7 +72,7 @@ export function utcDatesForLocalDate(date: string, timezone: string): string[] {
 export async function getTodayScoresPayload(date: string, timezone = "UTC"): Promise<TodayScoreApiItem[]> {
   if (!isApiFootballConfigured()) throw new Error("Football provider is not configured");
   const [dateResults, live] = await Promise.all([
-    Promise.all(utcDatesForLocalDate(date, timezone).map(fetchApiFootballScoresByDate)),
+    Promise.all(utcDatesForLocalDate(date, timezone).map((utcDate) => fetchApiFootballScoresByDate(utcDate))),
     fetchApiFootballLiveScores(),
   ]);
   const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });

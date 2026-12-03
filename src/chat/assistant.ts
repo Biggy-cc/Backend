@@ -13,9 +13,11 @@ import {
   fetchApiFootballNextFixturesForTeam,
   fetchApiFootballRecentFixturesForTeam,
   fetchApiFootballTeamStanding,
+  fetchApiFootballScoresByDate,
 } from "../api-football/client.js";
 import { fetchResearchNews } from "../news/google.js";
 import { isParlayRequest, targetParlayOdds } from "./intents.js";
+import { selectMatchesForDate } from "./date-results.js";
 
 type ResponseItem = {
   type?: string;
@@ -72,6 +74,17 @@ const TOOLS = [
       properties: { home: { type: "string" }, away: { type: "string" } },
       required: ["home", "away"], additionalProperties: false,
     },
+    strict: true,
+  },
+  {
+    type: "function",
+    name: "get_matches_by_date",
+    description: "Get football fixtures and results for a particular calendar date in the user's timezone, optionally filtered to an exact competition and country. Use for questions like Premier League results yesterday, or any league's matches on a specified date.",
+    parameters: { type: "object", properties: {
+      date: { type: "string", description: "Requested local calendar date as YYYY-MM-DD." },
+      competition: { type: ["string", "null"], description: "Exact provider competition name such as Premier League, or null for all competitions." },
+      country: { type: ["string", "null"], description: "Competition country, for example England, or null if not specified." },
+    }, required: ["date", "competition", "country"], additionalProperties: false },
     strict: true,
   },
   {
@@ -324,6 +337,12 @@ async function runTool(name: string, rawArguments: string | undefined, selectedF
   if (name === "get_live_scores") {
     return { asOf: new Date().toISOString(), matches: await getLiveScoresPayload() };
   }
+  if (name === "get_matches_by_date") {
+    const parsed = JSON.parse(rawArguments || "{}") as { date?: string; competition?: string | null; country?: string | null };
+    if (!parsed.date || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) return { error: "A valid local date is required." };
+    const rows = await fetchApiFootballScoresByDate(parsed.date, timezone);
+    return selectMatchesForDate(rows, parsed.date, timezone, parsed.competition ?? null, parsed.country ?? null);
+  }
   if (name === "get_upcoming_matches") {
     return { asOf: new Date().toISOString(), fixtures: await getUpcomingFixturesPayload() };
   }
@@ -412,6 +431,7 @@ export async function askBiggy(
   const requiresRecentResults =
     /\b(?:last|previous|recent)\b/i.test(message) &&
     /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|match(?:es)?|game(?:s)?|result(?:s)?)\b/i.test(message);
+  const asksDatedCompetitionMatches = /\b(?:yesterday|today|last night|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december))\b/i.test(message) && /\b(?:league|champions league|cup|epl|la liga|serie a|bundesliga|ligue 1)\b/i.test(message) && /\b(?:matches?|games?|results?|scores?|played|fixtures?)\b/i.test(message);
   const requiresMatchEvents = /\b(?:who\s+(?:has\s+)?scored|who(?:'s|\s+is)\s+scored|goalscorers?|goal\s*scorers?|who\s+got\s+the\s+goals?|match\s+events|red\s+cards?)\b/i.test(message);
   const asksMatchOdds = /\b(?:odds|ods|betting prices?|bookmaker prices?)\b/i.test(message);
   const asksLineup = /\b(?:line[ -]?ups?|starting\s*(?:xi|11|eleven)|team\s*sheet|who(?:'s| is| are) starting)\b/i.test(message);
@@ -464,6 +484,7 @@ export async function askBiggy(
       "Resolve professional clubs to their primary domestic league. Never substitute a friendly, summer series, youth, reserve or exhibition competition for a domestic league table.",
       "If a short team name genuinely matches multiple professional clubs and the conversation does not disambiguate it, ask one concise clarification question instead of guessing.",
       "Use get_live_scores for anything happening now or live. Use get_upcoming_matches for future fixtures.",
+      `For matches or results on a specific date in a league or across competitions, use get_matches_by_date. Today in the user's timezone is ${new Date().toLocaleDateString("en-CA", { timeZone: timezone })}; resolve yesterday and other relative dates using that local calendar date. Pass the exact competition and country, and report only matches returned for that date. An empty successful result means none were found, while an error means the data could not be verified. Never substitute today's fixtures for a past-date request.`,
       `For starting lineups or team sheets, use get_team_lineup, not live scores. Today's date in the user's timezone is ${new Date().toLocaleDateString("en-CA", { timeZone: timezone })}. Resolve the team and match from the conversation; if a club such as United is genuinely ambiguous, ask which one. Pass an explicitly requested date, including today or yesterday, and never replace it with a different match. If the returned lineup contains the requested team, show the players and formation, noting missing names. If fallbackReport is reported, use only its cited report, clearly label it as reported rather than independently verified, and include its source URL as plain text. Do not present predicted, probable, older or incomplete lists as confirmed. A no_lineups response means the data provider returned no lineup; do not claim it has not been announced. An unavailable response is a provider error, not proof no lineup exists. Never invent starting players.`,
       "When the user asks for odds, including misspellings like 'ods' or a correction such as 'I mean match odds', answer the odds request in the context of the match they were discussing. Use get_match_odds unless verified odds data is supplied. Never substitute the score for the odds. Clearly label live versus pre-match, report only active prices without displaying bookmaker names, and state the retrieval or provider-update time in the user's timezone. If prices are missing, suspended or the provider failed, say so without inventing prices or treating pre-match prices as live.",
       ...(selectedOddsContext ? ["Verified selected-fixture odds data is supplied with the conversation. Use that data directly for this odds request; do not call get_match_odds again."] : []),
@@ -524,6 +545,8 @@ export async function askBiggy(
       ? { tool_choice: { type: "function", name: "get_match_odds" } }
       : !requiresParlayApproval && !selectedMatchContext && (asksMatchSummary || requiresMatchEvents) && (history.length > 0 || /\b(?:vs\.?|versus)\b/i.test(message))
       ? { tool_choice: { type: "function", name: "get_match_events" } }
+      : !requiresParlayApproval && asksDatedCompetitionMatches
+      ? { tool_choice: { type: "function", name: "get_matches_by_date" } }
       : !requiresParlayApproval && requiresRecentResults
       ? { tool_choice: { type: "function", name: "get_team_results" } }
       : {}),

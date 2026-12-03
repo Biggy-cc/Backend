@@ -1305,37 +1305,39 @@ export async function fetchApiFootballLiveScores(): Promise<ApiFootballScore[]> 
  * One API call per date; FT-heavy days cached 6h, otherwise ~3 min.
  */
 export async function fetchApiFootballScoresByDate(
-  date: string
+  date: string,
+  timezone = "UTC"
 ): Promise<ApiFootballScore[]> {
-  const cached = scoresByDate.get(date);
+  const cacheKey = timezone === "UTC" ? date : `${date}|${timezone}`;
+  const cached = scoresByDate.get(cacheKey);
   const ttlMs = cached?.allFinished ? 6 * 60 * 60 * 1000 : 5 * 60 * 1000;
   if (cached && Date.now() - cached.savedAt < ttlMs) {
     return cached.rows;
   }
 
-  const inFlight = scoresByDateInFlight.get(date);
+  const inFlight = scoresByDateInFlight.get(cacheKey);
   if (inFlight) return inFlight;
 
   const request = (async () => {
-    const rows = await apiGet<ApiFixtureScoreRow[]>("/fixtures", { date }, 1);
+    const rows = await apiGet<ApiFixtureScoreRow[]>("/fixtures", timezone === "UTC" ? { date } : { date, timezone }, 1);
     const parsed = (rows ?? [])
       .map(parseScoreRow)
       .filter((r): r is ApiFootballScore => r != null);
     const finished = parsed.filter((r) => r.finished);
     const allFinished =
       parsed.length > 0 && finished.length === parsed.length;
-    scoresByDate.set(date, {
+    scoresByDate.set(cacheKey, {
       savedAt: Date.now(),
       allFinished,
       rows: parsed,
     });
     return parsed;
   })();
-  scoresByDateInFlight.set(date, request);
+  scoresByDateInFlight.set(cacheKey, request);
   try {
     return await request;
   } finally {
-    scoresByDateInFlight.delete(date);
+    scoresByDateInFlight.delete(cacheKey);
   }
 }
 
