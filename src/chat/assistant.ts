@@ -14,6 +14,7 @@ import {
   fetchApiFootballRecentFixturesForTeam,
   fetchApiFootballTeamStanding,
   fetchApiFootballScoresByDate,
+  fetchCompetitionSchedule,
 } from "../api-football/client.js";
 import { fetchResearchNews } from "../news/google.js";
 import { isParlayRequest, targetParlayOdds } from "./intents.js";
@@ -92,6 +93,13 @@ const TOOLS = [
     name: "get_live_scores",
     description: "Get every football match currently in play with verified scores and match status.",
     parameters: { type: "object", properties: {}, additionalProperties: false },
+    strict: true,
+  },
+  {
+    type: "function",
+    name: "get_competition_schedule",
+    description: "Find the next scheduled fixtures for a particular league or cup, including UEFA Champions League, without a seven-day cutoff. Resolve abbreviations and spelling from the conversation.",
+    parameters: { type: "object", properties: { competition: { type: "string", description: "Full competition name, for example UEFA Champions League." }, country: { type: ["string", "null"], description: "Country if needed to distinguish domestic competitions; null for an international cup." } }, required: ["competition", "country"], additionalProperties: false },
     strict: true,
   },
   {
@@ -346,6 +354,10 @@ async function runTool(name: string, rawArguments: string | undefined, selectedF
   if (name === "get_upcoming_matches") {
     return { asOf: new Date().toISOString(), fixtures: await getUpcomingFixturesPayload() };
   }
+  if (name === "get_competition_schedule") {
+    const parsed = JSON.parse(rawArguments || "{}") as { competition?: string; country?: string | null };
+    return fetchCompetitionSchedule(parsed.competition ?? "", parsed.country ?? null);
+  }
   if (name === "get_match_events") {
     if (selectedFixtureId) return fetchApiFootballSelectedMatch(selectedFixtureId);
     const parsed = JSON.parse(rawArguments || "{}") as { home?: string; away?: string; matchDate?: string | null };
@@ -432,6 +444,7 @@ export async function askBiggy(
     /\b(?:last|previous|recent)\b/i.test(message) &&
     /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|match(?:es)?|game(?:s)?|result(?:s)?)\b/i.test(message);
   const asksDatedCompetitionMatches = /\b(?:yesterday|today|last night|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december))\b/i.test(message) && /\b(?:league|champions league|cup|epl|la liga|serie a|bundesliga|ligue 1)\b/i.test(message) && /\b(?:matches?|games?|results?|scores?|played|fixtures?)\b/i.test(message);
+  const asksCompetitionSchedule = /\b(?:next|upcoming|schedule|shedule|fixtures?|when|plays?)\b/i.test(message) && /\b(?:league|cup|epl|ucl|la liga|serie a|bundesliga|ligue 1)\b/i.test(message) && !/\b(?:yesterday|last night|previous|results?|played)\b/i.test(message);
   const requiresMatchEvents = /\b(?:who\s+(?:has\s+)?scored|who(?:'s|\s+is)\s+scored|goalscorers?|goal\s*scorers?|who\s+got\s+the\s+goals?|match\s+events|red\s+cards?)\b/i.test(message);
   const asksMatchOdds = /\b(?:odds|ods|betting prices?|bookmaker prices?)\b/i.test(message);
   const asksLineup = /\b(?:line[ -]?ups?|starting\s*(?:xi|11|eleven)|team\s*sheet|who(?:'s| is| are) starting)\b/i.test(message);
@@ -484,6 +497,7 @@ export async function askBiggy(
       "Resolve professional clubs to their primary domestic league. Never substitute a friendly, summer series, youth, reserve or exhibition competition for a domestic league table.",
       "If a short team name genuinely matches multiple professional clubs and the conversation does not disambiguate it, ask one concise clarification question instead of guessing.",
       "Use get_live_scores for anything happening now or live. Use get_upcoming_matches for future fixtures.",
+      "For the next schedule of a named league or cup, use get_competition_schedule instead of the general upcoming feed. Interpret misspellings and conversation context, use the requested competition, group its next fixtures by date, convert kickoff times to the user's timezone, and indicate when the provider has not listed fixtures. Do not claim a schedule is unavailable just because it falls outside the next seven days.",
       `For matches or results on a specific date in a league or across competitions, use get_matches_by_date. Today in the user's timezone is ${new Date().toLocaleDateString("en-CA", { timeZone: timezone })}; resolve yesterday and other relative dates using that local calendar date. Pass the exact competition and country, and report only matches returned for that date. An empty successful result means none were found, while an error means the data could not be verified. Never substitute today's fixtures for a past-date request.`,
       "When presenting a list of dated match results, start by stating the total number of matches returned, then show the results. If the returned list is truncated, clearly state how many are shown and the total instead of implying it is complete.",
       `For starting lineups or team sheets, use get_team_lineup, not live scores. Today's date in the user's timezone is ${new Date().toLocaleDateString("en-CA", { timeZone: timezone })}. Resolve the team and match from the conversation; if a club such as United is genuinely ambiguous, ask which one. Pass an explicitly requested date, including today or yesterday, and never replace it with a different match. If the returned lineup contains the requested team, show the players and formation, noting missing names. If fallbackReport is reported, use only its cited report, clearly label it as reported rather than independently verified, and include its source URL as plain text. Do not present predicted, probable, older or incomplete lists as confirmed. A no_lineups response means the data provider returned no lineup; do not claim it has not been announced. An unavailable response is a provider error, not proof no lineup exists. Never invent starting players.`,
@@ -548,6 +562,8 @@ export async function askBiggy(
       ? { tool_choice: { type: "function", name: "get_match_events" } }
       : !requiresParlayApproval && asksDatedCompetitionMatches
       ? { tool_choice: { type: "function", name: "get_matches_by_date" } }
+      : !requiresParlayApproval && asksCompetitionSchedule
+      ? { tool_choice: { type: "function", name: "get_competition_schedule" } }
       : !requiresParlayApproval && requiresRecentResults
       ? { tool_choice: { type: "function", name: "get_team_results" } }
       : {}),

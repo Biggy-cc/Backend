@@ -671,6 +671,39 @@ export async function fetchApiFootballNextFixturesForTeam(
   };
 }
 
+const competitionScheduleCache = new Map<string, { savedAt: number; result: unknown }>();
+const competitionScheduleInFlight = new Map<string, Promise<unknown>>();
+
+/** Look up the next fixtures for one verified competition, independent of the general seven-day feed. */
+export async function fetchCompetitionSchedule(competition: string, country: string | null) {
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const query = normalize(competition);
+  if (query.length < 3) return { error: "A competition name is required." };
+  const key = `${query}|${normalize(country ?? "")}`;
+  const cached = competitionScheduleCache.get(key);
+  if (cached && Date.now() - cached.savedAt < 30 * 60_000) return cached.result;
+  const existing = competitionScheduleInFlight.get(key);
+  if (existing) return existing;
+  const task = (async () => {
+    let league: { id: number; name: string; country?: string };
+    if (["champions league", "uefa champions league", "ucl"].includes(query) && (!country || ["world", "europe"].includes(normalize(country)))) {
+      league = { id: 2, name: "UEFA Champions League", country: "World" };
+    } else {
+      const rows = await apiGet<ApiLeagueRow[]>("/leagues", { search: competition.trim() }, 1);
+      const matches = (rows ?? []).filter((row) => normalize(row.league.name) === query && (!country || normalize(row.country?.name ?? "") === normalize(country)));
+      if (matches.length !== 1) return { status: matches.length ? "ambiguous" : "not_found", competitions: matches.map((row) => ({ name: row.league.name, country: row.country?.name })), message: "Ask the user to clarify the competition; do not substitute another league." };
+      league = { id: matches[0].league.id, name: matches[0].league.name, country: matches[0].country?.name };
+    }
+    const rows = await apiGet<ApiFixtureRow[]>("/fixtures", { league: league.id, next: 40 }, 1);
+    const fixtures = (rows ?? []).filter((row) => row.league?.id === league.id && isUpcomingStatus(row.fixture?.status?.short) && Number.isFinite(Date.parse(row.fixture.date)) && Date.parse(row.fixture.date) > Date.now()).sort((a, b) => Date.parse(a.fixture.date) - Date.parse(b.fixture.date)).map((row) => ({ id: row.fixture.id, home: row.teams.home.name, away: row.teams.away.name, kickoffAt: row.fixture.date, status: row.fixture.status?.short ?? "NS" }));
+    const result = { status: fixtures.length ? "available" : "no_fixtures", competition: league.name, country: league.country, fixtures, asOf: new Date().toISOString(), message: fixtures.length ? undefined : "The provider returned no scheduled upcoming fixtures; do not invent dates." };
+    competitionScheduleCache.set(key, { savedAt: Date.now(), result });
+    return result;
+  })();
+  competitionScheduleInFlight.set(key, task);
+  try { return await task; } finally { competitionScheduleInFlight.delete(key); }
+}
+
 /** Resolve a club by name, then return its most recent completed fixtures. */
 export async function fetchApiFootballRecentFixturesForTeam(
   teamName: string,
