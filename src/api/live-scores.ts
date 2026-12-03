@@ -73,7 +73,7 @@ export async function getTodayScoresPayload(date: string, timezone = "UTC"): Pro
   if (!isApiFootballConfigured()) throw new Error("Football provider is not configured");
   const [dateResults, live] = await Promise.all([
     Promise.all(utcDatesForLocalDate(date, timezone).map((utcDate) => fetchApiFootballScoresByDate(utcDate))),
-    fetchApiFootballLiveScores(),
+    date === new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()) ? fetchApiFootballLiveScores() : Promise.resolve([]),
   ]);
   const formatter = new Intl.DateTimeFormat("en-CA", { timeZone: timezone, year: "numeric", month: "2-digit", day: "2-digit" });
   const scores = [...new Map(dateResults.flat().filter((row) => row.kickoffAt && formatter.format(new Date(row.kickoffAt)) === date).map((row) => [row.fixtureId, row])).values()];
