@@ -106,14 +106,16 @@ async function startBotPolling(): Promise<void> {
   });
 
   try {
-    await bot.api.setMyCommands([
+    const commands = [
       { command: "start", description: "Meet Biggy and start chatting" },
       { command: "newchat", description: "Start a fresh conversation" },
       { command: "picks", description: "Research a parlay with Biggy" },
       { command: "status", description: "See your connected account and plan" },
       { command: "help", description: "Learn what you can ask Biggy" },
       { command: "stoplive", description: "Stop an active live feed" },
-    ]);
+    ];
+    await bot.api.setMyCommands(commands);
+    await bot.api.setMyCommands(commands, { scope: { type: "all_private_chats" } });
   } catch (error) { console.warn("[bot] Could not update command menu:", error instanceof Error ? error.message : "unknown error"); }
 
   console.log("Telegram bot polling…");
