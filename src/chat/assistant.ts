@@ -569,7 +569,7 @@ export async function askBiggy(
       ? { tool_choice: { type: "function", name: "get_team_results" } }
       : {}),
   });
-  for (let round = 0; round < 5; round += 1) {
+  for (let round = 0; round < 7; round += 1) {
     const calls = (response.output ?? []).filter((item) => item.type === "function_call");
     if (calls.length === 0) {
       if (requiresParlayApproval && !proposedParlay && !forcedProposal && researchedFixtures.size >= 2) {
@@ -589,7 +589,8 @@ export async function askBiggy(
       return { answer: sourceLines.length ? `${answer}\n\nSources:\n${sourceLines.join("\n")}` : answer, model, ...(proposedParlay ? { parlay: proposedParlay } : {}) };
     }
 
-    const researchFixtures = requiresParlayApproval && parlayFixtures ? calls.filter((call) => call.name === "analyze_match").slice(0, Math.max(0, 4 - researchRequests)).flatMap((call) => {
+    const researchLimit = revisingParlay ? 6 : 4;
+    const researchFixtures = requiresParlayApproval && parlayFixtures ? calls.filter((call) => call.name === "analyze_match").slice(0, Math.max(0, researchLimit - researchRequests)).flatMap((call) => {
       try {
         const args = JSON.parse(call.arguments || "{}") as { home?: string; away?: string };
         const fixture = parlayFixtures!.find((item) => nameKey(item.home.name) === nameKey(args.home ?? "") && nameKey(item.away.name) === nameKey(args.away ?? ""));
@@ -604,7 +605,7 @@ export async function askBiggy(
     const toolOutputs = await Promise.all(
       calls.map(async (call) => {
         if (requiresParlayApproval && call.name !== "analyze_match" && call.name !== "propose_parlay_for_approval") return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Use the verified fixtures and analyze_match for this parlay." }) };
-        if (requiresParlayApproval && call.name === "analyze_match" && ++researchRequests > 4) return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Research limit reached. Use the already researched fixtures or explain that data is unavailable." }) };
+        if (requiresParlayApproval && call.name === "analyze_match" && ++researchRequests > researchLimit) return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Research limit reached. Use the already researched fixtures or explain that data is unavailable." }) };
         if (!allowParlay && (call.name === "get_daily_parlay" || call.name === "propose_parlay_for_approval")) return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Parlays require an active paid subscription." }) };
         if (call.name === "get_daily_parlay" && (!authorizeProposal || !(await authorizeProposal()))) return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Daily parlay limit reached. Do not provide a parlay." }) };
         if (call.name === "propose_parlay_for_approval") {
@@ -620,7 +621,7 @@ export async function askBiggy(
           const validRevision = !revisingParlay || (replaceWholeParlay ? !hasOldFixture : legs.length === activeParlay!.legs.length && preserved === legs.length - 1 && targetRemoved);
           if (!valid || !validRevision || candidate.risk !== requestedParlayRisk) {
             console.warn(`[parlay-validation] reason=fixture_or_risk valid=${valid} revision=${validRevision} expectedRisk=${requestedParlayRisk} actualRisk=${candidate.risk} legs=${legs.length} researched=${researchedFixtures.size}`);
-            return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Every leg must be a distinct, verified upcoming fixture with successful research. For a revision, replace the requested match only and preserve the other selections. Correct the proposal or explain what is unavailable." }) };
+            return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Every leg must be a distinct, verified upcoming fixture with successful research. For a revision, replace the requested match only and preserve the other selections. Correct the proposal or explain what is unavailable.", legs: legs.map((leg, index) => ({ match: `${leg.home} vs ${leg.away}`, fixtureFound: !!matching[index], researched: !!matching[index] && researchedFixtures.has(matching[index]!.id) })), revisionValid: validRevision, expectedRisk: requestedParlayRisk }) };
           }
           if (++priceAttempts > 3) return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Unable to verify a complete set of current prices. Do not propose this parlay." }) };
           const pricedLegs = await Promise.all(legs.map(async (leg, i) => {
