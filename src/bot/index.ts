@@ -7,7 +7,7 @@ import {
 } from "../picks/live-watch.js";
 import { runDailyDrop } from "../jobs/daily-drop.js";
 import { getLinkForTelegram } from "../db/telegram-links.js";
-import { getGoogleSubscription } from "../db/google-accounts.js";
+import { getLinkedGoogleAccess } from "../db/google-accounts.js";
 
 let botInstance: Bot | null = null;
 
@@ -51,7 +51,7 @@ async function startBotPolling(): Promise<void> {
   bot.command("status", async (ctx) => {
     if (!ctx.from) return;
     const link = await getLinkForTelegram(ctx.from.id);
-    if (link) { const access = await getGoogleSubscription(link.google_sub); await ctx.reply(`Connected to your Biggy account. Plan: ${access.tier}. Manage your plan at https://biggy.cc/#subscription.`); return; }
+    if (link) { const access = await getLinkedGoogleAccess(link.google_sub); await ctx.reply(`Connected to your Biggy account. Plan: ${access.tier}. Manage your plan at https://biggy.cc/#subscription.`); return; }
     const user = await upsertUser(ctx.from.id, ctx.from.username);
     await ctx.reply(user.subscribed_until ? `Telegram account: ${formatAccessStatus(user)}\nGoogle account plans are not yet linked to Telegram. Manage your web plan at https://biggy.cc/#subscription.` : "Telegram chat currently uses a separate free allowance. Google account plans are not yet linked to Telegram. Manage your web plan at https://biggy.cc/#subscription.");
   });
@@ -104,6 +104,17 @@ async function startBotPolling(): Promise<void> {
       console.error("HTTP error:", err.error);
     }
   });
+
+  try {
+    await bot.api.setMyCommands([
+      { command: "start", description: "Meet Biggy and start chatting" },
+      { command: "newchat", description: "Start a fresh conversation" },
+      { command: "picks", description: "Research a parlay with Biggy" },
+      { command: "status", description: "See your connected account and plan" },
+      { command: "help", description: "Learn what you can ask Biggy" },
+      { command: "stoplive", description: "Stop an active live feed" },
+    ]);
+  } catch (error) { console.warn("[bot] Could not update command menu:", error instanceof Error ? error.message : "unknown error"); }
 
   console.log("Telegram bot polling…");
   startLiveWatchPoller(bot);

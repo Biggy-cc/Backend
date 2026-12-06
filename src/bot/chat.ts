@@ -3,7 +3,7 @@ import { askBiggy, type BiggyChatMessage, type ProposedParlay } from "../chat/as
 import { refundChatUsage, reserveChatUsage, reserveParlayUsage, type ChatTier } from "../chat/usage.js";
 import { isSubscribed, upsertUser } from "../db/users.js";
 import { getLinkForTelegram } from "../db/telegram-links.js";
-import { getGoogleSubscription } from "../db/google-accounts.js";
+import { getLinkedGoogleAccess } from "../db/google-accounts.js";
 import { readWorkspace, writeWorkspace, validateWorkspace } from "../db/google-workspace.js";
 import { createHash, randomUUID } from "node:crypto";
 import { fetchMatchOdds, matchParlaySelectionOptions, bestParlayQuotes } from "../api-football/match-odds.js";
@@ -105,8 +105,8 @@ export async function handleFreeformMessage(ctx: Context, rawText: string, _bot?
   try {
     const user = await upsertUser(id, ctx.from.username, ctx.from.first_name);
     const link = await getLinkForTelegram(id);
-    const tier: ChatTier = link ? (await getGoogleSubscription(link.google_sub)).tier : isSubscribed(user) ? user.subscription_tier : "free";
-    if (/^(?:(?:yes[, ]+)?approve(?: it| and track(?: it)?)?|track(?: it)?)[.! ]*$/i.test(rawText.trim())) {
+    const tier: ChatTier = link ? (await getLinkedGoogleAccess(link.google_sub)).tier : isSubscribed(user) ? user.subscription_tier : "free";
+    if (/^(?:(?:yes[, ]+|please )?(?:approve|track|save)(?: (?:it|this|the parlay|this parlay|and track(?: it)?))?(?: please)?|(?:let['’]?s|please) (?:approve|track|save)(?: it| this| the parlay)?)[.! ]*$/i.test(rawText.trim())) {
       const session = await loadSession(id);
       if (!link || tier === "free") { await ctx.reply("Connect your paid Biggy account at https://biggy.cc/#integrations to approve and track parlays."); return; }
       if (!session?.parlay || session.googleSub !== link.google_sub) { await ctx.reply("There’s no active proposal in this chat. Ask me to build one first."); return; }

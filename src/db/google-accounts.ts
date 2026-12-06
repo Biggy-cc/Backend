@@ -48,7 +48,15 @@ export async function getGoogleSubscription(sub: string): Promise<{ tier: "free"
 
 /** Complimentary testing access, only after the Google ID token has been verified. */
 export async function getVerifiedGoogleAccess(user: VerifiedGoogleUser): Promise<{ tier: "free" | "pro" | "max"; activeUntil: string | null }> {
-  const testAccessUntil = "2026-11-29T23:00:00.000Z";
+  const testAccessUntil = "2026-12-13T23:00:00.000Z";
   if (user.email.trim().toLowerCase() === "shedracklyn@gmail.com" && Date.now() < Date.parse(testAccessUntil)) return { tier: "max", activeUntil: testAccessUntil };
   return getGoogleSubscription(user.sub);
+}
+
+/** Use the verified account record for access when the user is linked via Telegram. */
+export async function getLinkedGoogleAccess(sub: string): Promise<{ tier: "free" | "pro" | "max"; activeUntil: string | null }> {
+  const account = await getGoogleAccount(sub);
+  const testAccessUntil = "2026-12-13T23:00:00.000Z";
+  if (account?.email.trim().toLowerCase() === "shedracklyn@gmail.com" && Date.now() < Date.parse(testAccessUntil)) return { tier: "max", activeUntil: testAccessUntil };
+  return getGoogleSubscription(sub);
 }
