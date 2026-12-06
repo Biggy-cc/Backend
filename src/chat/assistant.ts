@@ -19,6 +19,7 @@ import {
 import { fetchResearchNews } from "../news/google.js";
 import { isParlayRequest, targetParlayOdds } from "./intents.js";
 import { selectMatchesForDate } from "./date-results.js";
+import { sanitizeParlaySummary } from "./parlay-summary.js";
 
 type ResponseItem = {
   type?: string;
@@ -520,7 +521,7 @@ export async function askBiggy(
       "Never substitute upcoming fixtures for live matches or completed results.",
       "Parlays are informational, never guaranteed. Keep answers useful and under 250 words.",
       "When you recommend a specific multi-leg parlay, you MUST call propose_parlay_for_approval. A proposal is never approved or tracked automatically.",
-      "Put your concise evidence-based explanation in the proposal's summary. Prices are fetched separately, so do not claim odds are missing or give prices in the summary.",
+      "Put your concise evidence-based explanation in the proposal's summary. Prices and fixture times are verified separately: never mention prices, odds, kickoff times or whether matches have started in the summary.",
       "Tell the user to review the proposal card and approve it before its matches are tracked.",
       "A request to build, create, research or suggest a parlay is already permission to research and propose one. Do not ask whether you should research after the user has requested a parlay.",
       "If get_daily_parlay has no saved card, immediately use get_upcoming_matches, choose suitable fixtures, call analyze_match for the candidate matchups, and then call propose_parlay_for_approval.",
@@ -643,7 +644,8 @@ export async function askBiggy(
           if (targetOdds && (combined < targetOdds * 0.8 || combined > targetOdds * 1.2)) { console.warn(`[parlay-validation] reason=target_mismatch target=${targetOdds} combined=${combined.toFixed(2)}`); return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: `The verified combined price ${combined.toFixed(2)} is not close to the requested ${targetOdds.toFixed(2)}. Revise the researched selections to approach the target, or explain you cannot find suitable verified odds.`, prices: quotes.map((quote) => quote.price) }) }; }
           if (!authorizeProposal || !(await authorizeProposal())) return { type: "function_call_output", call_id: call.call_id, output: JSON.stringify({ error: "Daily parlay limit reached. Do not propose a parlay." }) };
           proposedParlay = { title: String(candidate.title ?? "Parlay proposal").slice(0, 120), risk: candidate.risk, legs: legs.map((leg, i) => ({ home: matching[i]!.home.name, away: matching[i]!.away.name, selection: leg.selection, kickoffAt: matching[i]!.kickoffAt, fixtureId: matching[i]!.id, homeLogo: matching[i]!.home.logoUrl, awayLogo: matching[i]!.away.logoUrl, odds: quotes[i] })) };
-          if (typeof candidate.summary === "string" && candidate.summary.trim()) proposalSummary = candidate.summary.trim().slice(0, 1500);
+          if (typeof candidate.summary === "string" && candidate.summary.trim()) proposalSummary = sanitizeParlaySummary(candidate.summary).slice(0, 1500);
+          if (!proposalSummary) proposalSummary = "Here is a researched proposal for your review. You can ask me to explain or change any selection.";
           return {
             type: "function_call_output",
             call_id: call.call_id,
@@ -663,7 +665,10 @@ export async function askBiggy(
         }
       })
     );
-    if (proposedParlay && proposalSummary) return { answer: proposalSummary, model, parlay: proposedParlay };
+    if (proposedParlay && proposalSummary) {
+      if (proposedParlay.legs.some((leg) => !Number.isFinite(Date.parse(leg.kickoffAt)) || Date.parse(leg.kickoffAt) <= Date.now())) return { answer: "A match started while I was researching this proposal. Ask me to find another one.", model };
+      return { answer: proposalSummary, model, parlay: proposedParlay };
+    }
     response = await callOpenAi({
       ...base,
       previous_response_id: response.id,
