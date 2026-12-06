@@ -30,6 +30,20 @@ CREATE TABLE IF NOT EXISTS google_workspace (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS telegram_google_links (
+  telegram_id INTEGER PRIMARY KEY,
+  google_sub TEXT NOT NULL UNIQUE,
+  username TEXT,
+  first_name TEXT,
+  linked_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE TABLE IF NOT EXISTS telegram_chat_sessions (
+  telegram_id INTEGER PRIMARY KEY,
+  data_json TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS google_pending_payments (
   id TEXT PRIMARY KEY,
   google_sub TEXT NOT NULL,

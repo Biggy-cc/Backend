@@ -6,6 +6,8 @@ import {
   stopLiveFeed,
 } from "../picks/live-watch.js";
 import { runDailyDrop } from "../jobs/daily-drop.js";
+import { getLinkForTelegram } from "../db/telegram-links.js";
+import { getGoogleSubscription } from "../db/google-accounts.js";
 
 let botInstance: Bot | null = null;
 
@@ -34,7 +36,6 @@ async function startBotPolling(): Promise<void> {
   bot.command("start", async (ctx) => {
     try {
       if (ctx.chat.type !== "private") return;
-      if (ctx.from) clearChatSession(ctx.from.id);
       await ctx.reply("Hi, I’m Biggy. Ask me about scores, fixtures or football, or let’s research a parlay together. Use /newchat to start a fresh conversation. Times are shown in UTC on Telegram.");
     } catch (err) {
       console.error("[bot] /start failed:", err);
@@ -43,18 +44,20 @@ async function startBotPolling(): Promise<void> {
   });
 
   bot.command("newchat", async (ctx) => {
-    if (ctx.from) clearChatSession(ctx.from.id);
+    if (ctx.from) await clearChatSession(ctx.from.id);
     await ctx.reply("New chat started. What would you like to explore?");
   });
 
   bot.command("status", async (ctx) => {
     if (!ctx.from) return;
+    const link = await getLinkForTelegram(ctx.from.id);
+    if (link) { const access = await getGoogleSubscription(link.google_sub); await ctx.reply(`Connected to your Biggy account. Plan: ${access.tier}. Manage your plan at https://biggy.cc/#subscription.`); return; }
     const user = await upsertUser(ctx.from.id, ctx.from.username);
     await ctx.reply(user.subscribed_until ? `Telegram account: ${formatAccessStatus(user)}\nGoogle account plans are not yet linked to Telegram. Manage your web plan at https://biggy.cc/#subscription.` : "Telegram chat currently uses a separate free allowance. Google account plans are not yet linked to Telegram. Manage your web plan at https://biggy.cc/#subscription.");
   });
 
   bot.command("help", async (ctx) => {
-    await ctx.reply("Ask me about live scores, fixtures, teams or football. Paid Telegram users can research a parlay and ask for changes. Use /newchat to start again. Telegram times are in UTC. Your Google plan and Telegram account are not yet linked.");
+    await ctx.reply("Ask me about live scores, fixtures, teams or football. Connect Telegram in your Biggy account to use your plan, research parlays and approve them for tracking. Use /newchat to start again. Telegram times are in UTC.");
   });
 
   bot.command("stoplive", async (ctx) => {
@@ -78,7 +81,7 @@ async function startBotPolling(): Promise<void> {
 
   bot.callbackQuery(/^pay:(monthly|yearly)$/, async (ctx) => {
     await ctx.answerCallbackQuery();
-    await ctx.reply("Manage your subscription with your Google account at https://biggy.cc/#subscription. Google subscriptions are not yet linked to Telegram.");
+    await ctx.reply("Manage your subscription with your Google account at https://biggy.cc/#subscription and connect Telegram at https://biggy.cc/#integrations.");
   });
 
   bot.on("message:text", async (ctx) => {

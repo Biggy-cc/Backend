@@ -8,6 +8,9 @@ export function targetParlayOdds(message: string): number | null {
 }
 
 export function isParlayRequest(message: string, history: Array<{ role: "user" | "assistant"; content: string }>): boolean {
-  return /\b(?:parlays?|parleys?|parly|accumulators?|accas?)\b/i.test(message) || targetParlayOdds(message) !== null ||
-    (/^(?:yes|yeah|yep|ok(?:ay)?|go ahead|do it|safe|balanced|go big)[.! ]*$/i.test(message.trim()) && history.slice(-6).some((item) => /\b(?:parlays?|parleys?|parly|accumulators?|accas?)\b/i.test(item.content) || targetParlayOdds(item.content) !== null));
+  const task = /\b(?:parlays?|parleys?|parly|accumulators?|accas?)\b/i;
+  const buildRisky = /\b(?:build|make|create|give|suggest|find|want|need)\b/i.test(message) && /\b(?:go\s*big|high[ -]?risk|big odds)\b/i.test(message);
+  const followUp = /^(?:yes|yeah|yep|ok(?:ay)?|go ahead|do it|safe|balanced|go\s*big|high[ -]?risk)(?:\s+(?:odds|one|please|option))?[.! ]*$/i.test(message.trim());
+  return task.test(message) || targetParlayOdds(message) !== null || buildRisky ||
+    (followUp && history.slice(-6).some((item) => task.test(item.content) || targetParlayOdds(item.content) !== null || /\b(?:go\s*big|high[ -]?risk|big odds)\b/i.test(item.content)));
 }

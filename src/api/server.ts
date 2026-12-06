@@ -8,6 +8,8 @@ import { serveTelegramAvatar } from "./telegram-avatar.js";
 import { getTelegramBotInfo } from "./telegram-bot.js";
 import { proxySolanaRpc } from "./solana-rpc.js";
 import type { TelegramLoginPayload } from "./telegram-auth.js";
+import { verifyTelegramLogin } from "./telegram-auth.js";
+import { connectTelegram, disconnectTelegram, getLinkForGoogle } from "../db/telegram-links.js";
 import { askBiggy, isParlayRevision, type ProposedParlay } from "../chat/assistant.js";
 import { getLiveScoresPayload, getTodayScoresPayload } from "./live-scores.js";
 import { getLeaguesPayload, getStandingsPayload } from "./leagues.js";
@@ -97,6 +99,25 @@ export function startApiServer(port: number, host = "0.0.0.0") {
         console.error("[api] Google sign-in failed:", err instanceof Error ? err.message : "unknown error");
         sendJson(res, 503, { error: "Account service is temporarily unavailable. Please try again." });
       }
+      return;
+    }
+
+    if (req.method === "POST" && url === "/api/google/telegram") {
+      try {
+        const body = await readJsonBody<{ credential?: string; action?: string; telegramAuth?: TelegramLoginPayload }>(req);
+        let user;
+        try { user = await verifyGoogleCredential(body.credential ?? ""); } catch { sendJson(res, 401, { error: "Please sign in again." }); return; }
+        if (body.action === "read") {
+          const link = await getLinkForGoogle(user.sub);
+          sendJson(res, 200, { telegram: link ? { id: link.telegram_id, username: link.username, first_name: link.first_name } : null }, { "Cache-Control": "no-store" }); return;
+        }
+        if (body.action === "disconnect") { await disconnectTelegram(user.sub); sendJson(res, 200, { ok: true }); return; }
+        const token = process.env.TELEGRAM_BOT_TOKEN;
+        if (body.action !== "connect" || !token || !body.telegramAuth || !verifyTelegramLogin(body.telegramAuth, token)) { sendJson(res, 401, { error: "Telegram sign-in could not be verified." }); return; }
+        const linked = await connectTelegram(user.sub, body.telegramAuth.id, body.telegramAuth.username, body.telegramAuth.first_name);
+        if (!linked) { sendJson(res, 409, { error: "This Telegram or Google account is already connected to another account. Disconnect it first." }); return; }
+        sendJson(res, 200, { telegram: { id: body.telegramAuth.id, username: body.telegramAuth.username, first_name: body.telegramAuth.first_name } }, { "Cache-Control": "no-store" });
+      } catch (error) { console.error("[telegram-link]", error instanceof Error ? error.message : "unknown error"); sendJson(res, 503, { error: "Telegram connection is temporarily unavailable." }); }
       return;
     }
 
