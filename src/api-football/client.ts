@@ -1245,6 +1245,27 @@ export async function fetchApiFootballMatchEvents(
   };
   if (!homeName.trim() || !awayName.trim()) return { error: "Both teams are required to identify the match." };
 
+  // A dated fixture already identifies both clubs together. Resolve that fixture
+  // before searching club names, which can return ambiguous duplicate clubs.
+  if (matchDate) {
+    const fixtures = await fetchApiFootballScoresByDate(matchDate);
+    const candidates = fixtures.filter((match) => match.finished && (
+      (matchesTeam(match.homeTeam, homeName) && matchesTeam(match.awayTeam, awayName)) ||
+      (matchesTeam(match.homeTeam, awayName) && matchesTeam(match.awayTeam, homeName))
+    ));
+    const exact = candidates.filter((match) =>
+      (normalize(match.homeTeam) === normalize(homeName) && normalize(match.awayTeam) === normalize(awayName)) ||
+      (normalize(match.homeTeam) === normalize(awayName) && normalize(match.awayTeam) === normalize(homeName))
+    );
+    const matches = exact.length ? exact : candidates;
+    if (matches.length > 1) return { error: "Multiple completed fixtures match that date; ask the user to clarify the competition." };
+    if (matches.length === 1) {
+      const match = matches[0]!;
+      const events = await fetchApiFootballFixtureEvents(match.fixtureId);
+      return { match: { ...match, id: match.fixtureId, selection: "dated_completed" }, events, asOf: new Date().toISOString() };
+    }
+  }
+
   if (!matchDate) {
     const live = await fetchApiFootballLiveScores();
     const candidates = live.filter((match) =>

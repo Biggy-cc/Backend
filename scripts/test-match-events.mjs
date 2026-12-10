@@ -20,6 +20,9 @@ axios.defaults.adapter = async (config) => {
   let response;
   if (config.url === "/fixtures" && params.live) {
     response = [fixture(1, "Chelsea", "Leeds", "2H", "2026-11-21T16:00:00Z", 1, 1)];
+  } else if (config.url === "/fixtures" && params.date) {
+    response = params.date === "2026-11-21" ? [fixture(2, "Manchester City", "Fulham", "FT", "2026-11-21T12:30:00Z", 2, 1)]
+      : params.date === "2026-05-10" ? [fixture(3, "Fulham", "Manchester City", "FT", "2026-05-10T14:00:00Z", 0, 0)] : [];
   } else if (config.url === "/fixtures" && params.id) {
     selectedRequests += 1;
     response = params.id === 4 ? [fixture(4, "Aston Villa", "Sunderland", "NS", "2026-11-21T16:00:00Z", null, null)]
@@ -65,7 +68,7 @@ const older = await fetchApiFootballMatchEvents("Manchester City", "Fulham", "20
 assert.equal(older.match.id, 3);
 assert.deepEqual(older.events, [], "empty coverage must not invent events");
 assert.match((await fetchApiFootballMatchEvents("Manchester City", "Fulham", "2024-01-01")).error, /requested date/);
-assert.match((await fetchApiFootballMatchEvents("City", "Fulham", "2026-11-21")).error, /unambiguously/);
+assert.equal((await fetchApiFootballMatchEvents("City", "Fulham", "2026-11-21")).match.fixtureId, 2, "the date and both clubs resolve the match together");
 const beforeUpcoming = eventRequests;
 const [selectedUpcoming, sameUpcoming] = await Promise.all([fetchApiFootballSelectedMatch(4), fetchApiFootballSelectedMatch(4)]);
 assert.equal(selectedUpcoming.match.fixtureId, 4);
