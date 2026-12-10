@@ -37,7 +37,7 @@ export function startScheduler() {
     await runRefreshPicks(bot);
   });
 
-  cron.schedule(winCheckSchedule, async () => {
+  if (process.env.LEGACY_AUTOMATED_PICKS === "1") cron.schedule(winCheckSchedule, async () => {
     const bot = getBot();
     if (!bot) {
       console.warn("[social] Bot not ready — skipping win check");
