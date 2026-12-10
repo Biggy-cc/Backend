@@ -12,6 +12,12 @@ assert.equal(scoreUpdate(match, match), null, "unchanged scores must not be post
 const goal = scoreUpdate(match, { ...match, home: 1, elapsed: 15 });
 assert.equal(goal.key, "live:123:1:0");
 assert.match(goal.text, /Arsenal 1–0 Chelsea/);
+assert.match(goal.text, /Goal!/);
+const scored = scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", detail: "Normal Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 14 } }]);
+assert.match(scored.text, /A\. Player scores for Arsenal \(14′\)/);
+assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", detail: "Own Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 14 } }]).text, /A\. Player/);
+assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", team: { name: "Chelsea" }, player: { name: "A. Player" }, time: { elapsed: 14 } }]).text, /A\. Player/);
+assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 2 } }]).text, /A\. Player/);
 assert.equal(scoreUpdate(match, { ...match, home: 1, scoreAvailable: false }), null);
 assert.equal(scoreUpdate({ ...match, home: 1 }, match), null, "corrections should not be called goals");
 assert.equal(scoreUpdate(match, { ...match, home: 1, competitionCountry: "Botswana" }), null);

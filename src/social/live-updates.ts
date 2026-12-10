@@ -1,4 +1,4 @@
-import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, fetchFixtureInjuries, fetchFixtureLineups, type ApiFootballScore, type FixtureInjuryReport } from "../api-football/client.js";
+import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, fetchApiFootballFixtureEvents, fetchFixtureInjuries, fetchFixtureLineups, type ApiFootballScore, type FixtureInjuryReport } from "../api-football/client.js";
 import { dbGet, dbRun } from "../db/client.js";
 import { isSocialAutoMode } from "./notify.js";
 import { isXConfigured, isXTemporarilyPaused, postTweet } from "./x-client.js";
@@ -44,16 +44,32 @@ export function matchPreview(match: ApiFootballScore, now = Date.now(), news?: {
   return { key: `live:${match.fixtureId}:preview`, text: report && base.length + report.length <= 280 ? base + report : base };
 }
 
-export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore): { key: string; text: string } | null {
+type MatchEvent = Awaited<ReturnType<typeof fetchApiFootballFixtureEvents>>[number];
+export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore, events: MatchEvent[] = []): { key: string; text: string } | null {
   if (!previousScore || !current.scoreAvailable || !previousScore.scoreAvailable || !isFeaturedMatch(current)) return null;
   const status = current.status.toUpperCase();
   const finished = current.finished && ["FT", "AET", "PEN"].includes(status);
   if ((!LIVE.has(status) && !finished) || current.home < previousScore.home || current.away < previousScore.away) return null;
   const halftime = status === "HT" && previousScore.status.toUpperCase() !== "HT";
   if (!finished && !halftime && current.home === previousScore.home && current.away === previousScore.away) return null;
-  const moment = finished ? "Full-time" : status === "HT" ? "Half-time" : current.elapsed != null ? `${current.elapsed}′` : "Live";
   const suffix = finished ? "final" : halftime ? "halftime" : `${current.home}:${current.away}`;
-  return { key: `live:${current.fixtureId}:${suffix}`, text: `${current.competition}\n${moment}: ${current.homeTeam} ${current.home}–${current.away} ${current.awayTeam}\n\nAsk Biggy for match context.` };
+  const score = `${current.homeTeam} ${current.home}–${current.away} ${current.awayTeam}`;
+  const leader = current.home > current.away ? current.homeTeam : current.away > current.home ? current.awayTeam : null;
+  const result = leader ? `${leader} ${finished ? "take the win" : "lead"}.` : `The sides are level.`;
+  let headline = finished ? `Full-time: ${score}. ${result}` : halftime ? `Half-time: ${score}. ${result}` : `Goal! ${score}. ${result}`;
+  const goals = events.filter((event) => event.type?.toLowerCase() === "goal" && !/missed|disallow|cancel/i.test(event.detail ?? ""));
+  const homeDelta = current.home - previousScore.home;
+  const awayDelta = current.away - previousScore.away;
+  if (!finished && !halftime && homeDelta + awayDelta === 1 && goals.length === current.home + current.away) {
+    const last = goals.at(-1);
+    const team = homeDelta === 1 ? current.homeTeam : current.awayTeam;
+    const minute = last?.time?.elapsed;
+    if (last?.player?.name && clubName(last.team?.name ?? "") === clubName(team) && !/own goal/i.test(last.detail ?? "") && minute != null && (current.elapsed == null || Math.abs(current.elapsed - minute) <= 5)) {
+      const time = `${minute}${last.time?.extra ? `+${last.time.extra}` : ""}′`;
+      headline = `${last.player.name} scores for ${team} (${time})! ${score}. ${result}`;
+    }
+  }
+  return { key: `live:${current.fixtureId}:${suffix}`, text: `${headline}\n\n${current.competition ?? "Football"}${!finished && !halftime && current.elapsed != null ? ` · ${current.elapsed}′` : ""}` };
 }
 
 /** Opt-in only. Prime from the shared feed, then post score changes, never an old snapshot. */
@@ -74,9 +90,15 @@ export async function runLiveSocialUpdates(): Promise<void> {
     const daily = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM social_posts WHERE kind = ? AND created_at >= date('now')", "live_update");
     const dailyLimit = Math.min(50, Math.max(1, Number(process.env.X_DAILY_POST_LIMIT) || 10));
     for (const match of matches) {
-      const update = scoreUpdate(previous.get(match.fixtureId), match);
+      const prior = previous.get(match.fixtureId);
+      let update = scoreUpdate(prior, match);
       if (!update) { previous.set(match.fixtureId, match); continue; }
       if (posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
+      // Fetch events only for a detected update, and never hold up a post indefinitely.
+      if (!match.finished && match.status.toUpperCase() !== "HT") {
+        const events = await Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 2500))]);
+        update = scoreUpdate(prior, match, events) ?? update;
+      }
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
       const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text);
       if (!claim) { previous.set(match.fixtureId, match); continue; }
