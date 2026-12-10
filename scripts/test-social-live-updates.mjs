@@ -9,4 +9,8 @@ assert.match(goal.text, /Arsenal 1–0 Chelsea/);
 assert.equal(scoreUpdate(match, { ...match, home: 1, scoreAvailable: false }), null);
 assert.equal(scoreUpdate({ ...match, home: 1 }, match), null, "corrections should not be called goals");
 assert.equal(scoreUpdate(match, { ...match, home: 1, competitionCountry: "Botswana" }), null);
+assert.match(scoreUpdate(match, { ...match, status: "HT" }).text, /Half-time/);
+assert.equal(scoreUpdate({ ...match, status: "HT" }, { ...match, status: "HT" }), null);
+assert.match(scoreUpdate(match, { ...match, status: "FT", finished: true }).text, /Full-time/);
+assert.equal(scoreUpdate(match, { ...match, status: "PST", finished: true }), null);
 console.log("Live social update checks passed");
