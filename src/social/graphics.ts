@@ -31,9 +31,8 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <rect width="1200" height="675" fill="#071e18"/><rect x="22" y="22" width="1156" height="631" rx="28" fill="#102a21" stroke="#345144" stroke-width="2"/>
   <defs><clipPath id="card"><rect x="23" y="23" width="1154" height="629" rx="27"/></clipPath></defs>
   <g clip-path="url(#card)" fill="none" stroke="#83ad91" stroke-width="2" opacity=".12">
-    <rect x="-160" y="142.5" width="1520" height="390" rx="8"/>
-    <path d="M600 142.5 V532.5 M-160 222.5 H140 V452.5 H-160 M1360 222.5 H1060 V452.5 H1360"/>
-    <circle cx="600" cy="337.5" r="145"/>
+    <path d="M600 168 V415 M22 210 H140 V378 H22 M1178 210 H1060 V378 H1178"/>
+    <circle cx="600" cy="291.5" r="120"/>
   </g>
   <g stroke="#ffd700" stroke-width="3" opacity=".48"><path d="M75 127h45 M1080 127h45"/><path d="M75 133h24 M1101 133h24"/></g>
   <image x="55" y="48" width="48" height="48" href="${BIGGY_MARK}"/><text x="110" y="85" font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#ffd700">BIGGY</text><text x="1120" y="85" text-anchor="end" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#a8bdb2">YOUR FOOTBALL BRAIN</text>
