@@ -1,6 +1,7 @@
 import { Resvg } from "@resvg/resvg-js";
 import type { ApiFootballScore } from "../api-football/client.js";
 import { BIGGY_MARK } from "./brand-mark.js";
+import { resolve } from "node:path";
 
 const escape = (value: string) => value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
 const short = (value: string, n: number) => value.length > n ? `${value.slice(0, n - 1)}…` : value;
@@ -31,8 +32,8 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <rect width="1200" height="675" fill="#071e18"/><rect x="22" y="22" width="1156" height="631" rx="28" fill="#102a21" stroke="#345144" stroke-width="2"/>
   <defs><clipPath id="card"><rect x="23" y="23" width="1154" height="629" rx="27"/></clipPath></defs>
   <g clip-path="url(#card)" fill="none" stroke="#83ad91" stroke-width="2" opacity=".12">
-    <path d="M600 168 V415 M22 210 H140 V378 H22 M1178 210 H1060 V378 H1178"/>
-    <circle cx="600" cy="291.5" r="120"/>
+    <path d="M600 50 V440 M-160 130 H140 V360 H-160 M1360 130 H1060 V360 H1360"/>
+    <circle cx="600" cy="245" r="145"/>
   </g>
   <g stroke="#ffd700" stroke-width="3" opacity=".48"><path d="M75 127h45 M1080 127h45"/><path d="M75 133h24 M1101 133h24"/></g>
   <image x="55" y="48" width="48" height="48" href="${BIGGY_MARK}"/><text x="110" y="85" font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#ffd700">BIGGY</text><text x="1120" y="85" text-anchor="end" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#a8bdb2">YOUR FOOTBALL BRAIN</text>
@@ -43,5 +44,5 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <text x="931" y="370" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#fff6df">${escape(short(match.awayTeam, 22))}</text>
   <text x="600" y="493" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" fill="#eae2cf">${escape(short(match.competition ?? "Football", 60))}</text>
   <text x="600" y="548" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" fill="#a8bdb2">${escape(caption)}</text><text x="600" y="615" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="2" fill="#ffd700">ASKBIGGY.COM</text></svg>`;
-  return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
+  return new Resvg(svg.replaceAll("Arial, sans-serif", "Inter"), { font: { fontFiles: [resolve(process.cwd(), "assets/fonts/Inter.ttf")], loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng();
 }
