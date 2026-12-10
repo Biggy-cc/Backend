@@ -25,6 +25,14 @@ export function isFeaturedMatch(match: ApiFootballScore): boolean {
 }
 const previous = new Map<number, ApiFootballScore>();
 let running = false;
+let lastPreviewCheck = 0;
+
+export function matchPreview(match: ApiFootballScore, now = Date.now()): { key: string; text: string } | null {
+  if (!isFeaturedMatch(match) || !["NS", "TBD"].includes(match.status.toUpperCase()) || !match.kickoffAt || match.status.toUpperCase() === "TBD") return null;
+  const minutes = (Date.parse(match.kickoffAt) - now) / 60_000;
+  if (!Number.isFinite(minutes) || minutes < 30 || minutes > 100) return null;
+  return { key: `live:${match.fixtureId}:preview`, text: `${match.competition}\n${match.homeTeam} vs ${match.awayTeam} kicks off soon.\n\nWho are you backing?` };
+}
 
 export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore): { key: string; text: string } | null {
   if (!previousScore || !current.scoreAvailable || !previousScore.scoreAvailable || !isFeaturedMatch(current)) return null;
@@ -69,6 +77,26 @@ export async function runLiveSocialUpdates(): Promise<void> {
         else console.error("[social] X post failed or could not be confirmed; manual review required", update.key);
       } catch { console.error("[social] X post outcome unknown; manual review required", update.key); }
       previous.set(match.fixtureId, match);
+    }
+    // At most two previews per sweep; the date feed is already cached and is
+    // refreshed at most every 30 minutes by this worker.
+    if (Date.now() - lastPreviewCheck >= 30 * 60_000 && Number(daily?.count ?? 0) + posted < dailyLimit) {
+      lastPreviewCheck = Date.now();
+      const date = new Date().toISOString().slice(0, 10);
+      const upcoming = (await fetchApiFootballScoresByDate(date)).filter(isFeaturedMatch);
+      let previews = 0;
+      for (const match of upcoming) {
+        const update = matchPreview(match);
+        if (!update || previews >= 2 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
+        const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text);
+        if (!claim) continue;
+        posted++; previews++;
+        try {
+          const tweetId = await postTweet(update.text);
+          if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
+          else console.error("[social] X preview failed or could not be confirmed; manual review required", update.key);
+        } catch { console.error("[social] X preview outcome unknown; manual review required", update.key); }
+      }
     }
     for (const [id, match] of previous) if (!liveIds.has(id) && (match.finished || (match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) >= 6 * 60 * 60 * 1000))) previous.delete(id);
   } finally { running = false; }
