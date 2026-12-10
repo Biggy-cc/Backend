@@ -42,7 +42,7 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <text x="600" y="274" text-anchor="middle" font-family="Arial, sans-serif" font-size="82" font-weight="700" fill="#fff6df">${escape(middle)}</text>
   <text x="269" y="370" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#fff6df">${escape(short(match.homeTeam, 22))}</text>
   <text x="931" y="370" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#fff6df">${escape(short(match.awayTeam, 22))}</text>
-  <line x1="75" x2="1125" y1="435" y2="435" stroke="#345144"/><text x="600" y="493" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" fill="#eae2cf">${escape(short(match.competition ?? "Football", 60))}</text>
+  <text x="600" y="493" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" fill="#eae2cf">${escape(short(match.competition ?? "Football", 60))}</text>
   <text x="600" y="548" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" fill="#a8bdb2">${escape(caption)}</text><text x="600" y="615" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="2" fill="#ffd700">ASKBIGGY.COM</text></svg>`;
   return new Resvg(svg, { font: { loadSystemFonts: true } }).render().asPng();
 }
