@@ -16,7 +16,7 @@ assert.equal(result.matches[0]?.homeScore, 2);
 assert.equal(selectMatchesForDate(matches, "2026-12-02", "Europe/Berlin", "EPL", null).matches[0]?.home, "Home 2");
 assert.equal(selectMatchesForDate(matches, "2026-12-01", "Europe/Berlin", "Premier League", "Egypt").matches[0]?.home, "Home 3");
 assert.equal(selectMatchesForDate(matches, "2026-12-03", "Europe/Berlin", "Premier League", null).total, 0);
-const crowded = [...Array.from({ length: 130 }, (_, i) => row(100 + i, "Other", "World", "2026-12-01T19:00:00Z")), { ...row(999, "Champions League", "World", "2026-12-01T20:00:00Z"), homeTeam: "Arsenal", awayTeam: "Real Madrid" }];
+const crowded = [...Array.from({ length: 130 }, (_, i) => row(100 + i, "Other", "World", "2026-12-01T19:00:00Z")), { ...row(998, "Youth League", "World", "2026-12-01T16:00:00Z"), homeTeam: "Arsenal U19", awayTeam: "Real Madrid U19" }, { ...row(999, "Champions League", "World", "2026-12-01T20:00:00Z"), homeTeam: "Arsenal", awayTeam: "Real Madrid" }];
 const madrid = selectMatchesForDate(crowded, "2026-12-01", "Europe/Berlin", null, null, "Real Madrid");
 assert.equal(madrid.total, 1);
 assert.equal(madrid.matches[0]?.fixtureId, 999);

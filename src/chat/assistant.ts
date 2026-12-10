@@ -6,6 +6,7 @@ import {
   fetchApiFootballMatchContext,
   fetchApiFootballMatchEvents,
   fetchApiFootballFixtureStatistics,
+  fetchApiFootballFixtureEvents,
   fetchApiFootballSelectedMatch,
   fetchApiFootballFixtureResearch,
   fetchFixtureInjuries,
@@ -352,7 +353,12 @@ async function runTool(name: string, rawArguments: string | undefined, selectedF
     const parsed = JSON.parse(rawArguments || "{}") as { date?: string; competition?: string | null; country?: string | null; team?: string | null };
     if (!parsed.date || !/^\d{4}-\d{2}-\d{2}$/.test(parsed.date)) return { error: "A valid local date is required." };
     const rows = await fetchApiFootballScoresByDate(parsed.date, timezone);
-    return selectMatchesForDate(rows, parsed.date, timezone, parsed.competition ?? null, parsed.country ?? null, parsed.team ?? null);
+    const result = selectMatchesForDate(rows, parsed.date, timezone, parsed.competition ?? null, parsed.country ?? null, parsed.team ?? null);
+    if (parsed.team && result.matches.length === 1 && /^(?:FT|AET|PEN)$/i.test(result.matches[0].status)) {
+      try { return { ...result, matches: [{ ...result.matches[0], events: await fetchApiFootballFixtureEvents(result.matches[0].fixtureId) }] }; }
+      catch { return { ...result, matches: [{ ...result.matches[0], eventsUnavailable: true }] }; }
+    }
+    return result;
   }
   if (name === "get_upcoming_matches") {
     return { asOf: new Date().toISOString(), fixtures: await getUpcomingFixturesPayload() };
