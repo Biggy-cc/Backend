@@ -20,9 +20,10 @@ const FEATURED_CLUBS = new Set([
 ]);
 const clubName = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
 export function isFeaturedMatch(match: ApiFootballScore): boolean {
-  const competition = (match.competition ?? "").toLowerCase();
+  const competition = (match.competition ?? "").toLowerCase().trim().replace(/^uefa\s+/, "").replace(/\s+/g, " ");
   if (!FEATURED.has(competition)) return false;
   if (DOMESTIC_COUNTRIES[competition] && (match.competitionCountry ?? "").toLowerCase() !== DOMESTIC_COUNTRIES[competition]) return false;
+  if (competition === "europa league" || competition === "champions league") return true;
   return FEATURED_CLUBS.has(clubName(match.homeTeam)) || FEATURED_CLUBS.has(clubName(match.awayTeam));
 }
 const previous = new Map<number, ApiFootballScore>();

@@ -99,7 +99,7 @@ export function startScheduler() {
     }
   });
 
-  if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_LIVE_UPDATES_CRON ?? "*/2 * * * *", () => {
+  if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_LIVE_UPDATES_CRON ?? "* * * * *", () => {
     void runLiveSocialUpdates().catch((err) => console.error("[social] Live update failed:", err));
   });
 

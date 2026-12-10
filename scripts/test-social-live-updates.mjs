@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
-import { scoreUpdate, matchPreview } from "../dist/social/live-updates.js";
+import { scoreUpdate, matchPreview, isFeaturedMatch } from "../dist/social/live-updates.js";
 const match = { fixtureId: 123, homeTeam: "Arsenal", awayTeam: "Chelsea", home: 0, away: 0, finished: false, status: "1H", elapsed: 12, competition: "Premier League", competitionCountry: "England", scoreAvailable: true };
+for (const competition of ["Europa League", "UEFA Europa League", "Champions League", "UEFA Champions League"]) {
+  const european = { ...match, competition, competitionCountry: "World", homeTeam: "Unlisted Club", awayTeam: "Another Club" };
+  assert.equal(isFeaturedMatch(european), true, `${competition} should cover every fixture`);
+  assert.ok(scoreUpdate(european, { ...european, home: 1 }), `${competition} should generate score updates`);
+}
+assert.equal(isFeaturedMatch({ ...match, competition: "UEFA Youth League", homeTeam: "Unlisted Club", awayTeam: "Another Club" }), false);
 assert.equal(scoreUpdate(undefined, match), null, "initial snapshots must not be posted");
 assert.equal(scoreUpdate(match, match), null, "unchanged scores must not be posted");
 const goal = scoreUpdate(match, { ...match, home: 1, elapsed: 15 });
