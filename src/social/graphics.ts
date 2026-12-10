@@ -30,9 +30,10 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="675" viewBox="0 0 1200 675">
   <rect width="1200" height="675" fill="#071e18"/><rect x="22" y="22" width="1156" height="631" rx="28" fill="#102a21" stroke="#345144" stroke-width="2"/>
   <defs><clipPath id="card"><rect x="23" y="23" width="1154" height="629" rx="27"/></clipPath></defs>
-  <g clip-path="url(#card)" fill="none" stroke="#83ad91" stroke-width="2" opacity=".14">
-    <rect x="-160" y="165" width="1520" height="390" rx="8"/><line x1="600" y1="165" x2="600" y2="555"/>
-    <circle cx="600" cy="360" r="145"/><rect x="-30" y="245" width="170" height="230"/><rect x="1060" y="245" width="170" height="230"/>
+  <g clip-path="url(#card)" fill="none" stroke="#83ad91" stroke-width="2" opacity=".12">
+    <rect x="75" y="170" width="1050" height="245" rx="2"/>
+    <path d="M600 170 V415 M75 235 H155 V350 H75 M1125 235 H1045 V350 H1125"/>
+    <circle cx="600" cy="292.5" r="92"/>
   </g>
   <g stroke="#ffd700" stroke-width="3" opacity=".48"><path d="M75 127h45 M1080 127h45"/><path d="M75 133h24 M1101 133h24"/></g>
   <image x="55" y="48" width="48" height="48" href="${BIGGY_MARK}"/><text x="110" y="85" font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#ffd700">BIGGY</text><text x="1120" y="85" text-anchor="end" font-family="Arial, sans-serif" font-size="18" font-weight="700" fill="#a8bdb2">YOUR FOOTBALL BRAIN</text>
