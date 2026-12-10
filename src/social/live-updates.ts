@@ -4,7 +4,7 @@ import { isSocialAutoMode } from "./notify.js";
 import { isXConfigured, isXTemporarilyPaused, postTweet } from "./x-client.js";
 import { wasPosted } from "./store.js";
 import { fetchResearchNews, type ResearchNews } from "../news/google.js";
-import { renderMatchGraphic } from "./graphics.js";
+import { graphicGoals, renderMatchGraphic } from "./graphics.js";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1"]);
@@ -36,6 +36,7 @@ export function selectFeaturedMatches(matches: ApiFootballScore[], retained: Set
   return matches.filter(isFeaturedMatch).sort((a, b) => Number(retained.has(b.fixtureId)) - Number(retained.has(a.fixtureId)) || priority(b) - priority(a) || a.fixtureId - b.fixtureId).slice(0, limit);
 }
 const previous = new Map<number, ApiFootballScore>();
+const finalEventWait = new Map<number, number>();
 let running = false;
 let lastPreviewCheck = 0;
 
@@ -107,21 +108,26 @@ export async function runLiveSocialUpdates(): Promise<void> {
       if (!update) { previous.set(match.fixtureId, match); continue; }
       if (posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit) { previous.set(match.fixtureId, match); continue; }
       // Fetch events only for a detected update, and never hold up a post indefinitely.
-      if (!match.finished && match.status.toUpperCase() !== "HT") {
-        const events = await Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 2500))]);
-        update = scoreUpdate(prior, match, events) ?? update;
+      const events = match.home + match.away > 0 ? await Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : [];
+      if (match.finished && match.home + match.away > 0 && graphicGoals(match, events).length !== match.home + match.away) {
+        const started = finalEventWait.get(match.fixtureId) ?? Date.now();
+        finalEventWait.set(match.fixtureId, started);
+        // Give the provider one more poll to deliver the final goal events.
+        if (Date.now() - started < 60_000) continue;
       }
+      update = scoreUpdate(prior, match, events) ?? update;
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
       const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text);
       if (!claim) { previous.set(match.fixtureId, match); continue; }
       posted++;
       try {
-        const graphic = await renderMatchGraphic(match, "score").catch(() => undefined);
+        const graphic = await renderMatchGraphic(match, "score", undefined, events).catch(() => undefined);
         const tweetId = await postTweet(update.text, graphic);
         if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
         else console.error("[social] X post failed or could not be confirmed; manual review required", update.key);
       } catch { console.error("[social] X post outcome unknown; manual review required", update.key); }
       previous.set(match.fixtureId, match);
+      finalEventWait.delete(match.fixtureId);
     }
     // At most two previews per sweep; the date feed is already cached and is
     // refreshed at most every 30 minutes by this worker.
