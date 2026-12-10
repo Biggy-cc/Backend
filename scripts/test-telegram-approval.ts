@@ -19,13 +19,15 @@ await dbRun("INSERT INTO telegram_chat_sessions (telegram_id, data_json) VALUES 
 axios.defaults.adapter = async (config) => ({ status: 200, statusText: "OK", headers: {}, config, data: { errors: [], response: [{ fixture: { id: Number(config.params.fixture) }, bookmakers: [{ name: "test", bets: [{ name: "Match Winner", values: [{ value: "Home", odd: Number(config.params.fixture) === 1 ? "2.0" : "1.8" }] }] }] }] } });
 const { handleFreeformMessage } = await import("../src/bot/chat.js");
 const replies: string[] = [];
-const ctx = { from: { id: 123, first_name: "Tester" }, chat: { id: 123, type: "private" }, reply: async (message: string) => { replies.push(message); }, replyWithChatAction: async () => true };
+let sentPhoto = false;
+const ctx = { from: { id: 123, first_name: "Tester" }, chat: { id: 123, type: "private" }, reply: async (message: string) => { replies.push(message); }, replyWithPhoto: async (_photo: unknown, options: { caption: string }) => { sentPhoto = true; replies.push(options.caption); }, replyWithChatAction: async () => true };
 const { readWorkspace } = await import("../src/db/google-workspace.js");
 await handleFreeformMessage(ctx as never, "approve");
 assert.match(replies.at(-1)!, /prices changed/i);
 assert.equal((await readWorkspace("user-a")).data.parlays.length, 0);
 await handleFreeformMessage(ctx as never, "approve");
 assert.match(replies.at(-1)!, /approved/i);
+assert.equal(sentPhoto, true, "approval should send a forwardable image card");
 assert.equal((await readWorkspace("user-a")).data.parlays.length, 1);
 await handleFreeformMessage(ctx as never, "approve");
 assert.equal((await readWorkspace("user-a")).data.parlays.length, 1);

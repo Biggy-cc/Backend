@@ -1159,6 +1159,22 @@ type ApiFixtureEvent = {
 };
 const fixtureEventsCache = new Map<number, { savedAt: number; events: ApiFixtureEvent[] }>();
 const fixtureEventsInFlight = new Map<number, Promise<ApiFixtureEvent[]>>();
+const fixtureStatisticsCache = new Map<number, { savedAt: number; rows: unknown[] }>();
+const fixtureStatisticsInFlight = new Map<number, Promise<unknown[]>>();
+
+export async function fetchApiFootballFixtureStatistics(fixtureId: number): Promise<unknown[]> {
+  const cached = fixtureStatisticsCache.get(fixtureId);
+  if (cached && Date.now() - cached.savedAt < 60_000) return cached.rows;
+  const pending = fixtureStatisticsInFlight.get(fixtureId);
+  if (pending) return pending;
+  const request = apiGet<unknown[]>("/fixtures/statistics", { fixture: fixtureId }).then((rows) => {
+    const result = rows ?? [];
+    fixtureStatisticsCache.set(fixtureId, { savedAt: Date.now(), rows: result });
+    return result;
+  });
+  fixtureStatisticsInFlight.set(fixtureId, request);
+  try { return await request; } finally { fixtureStatisticsInFlight.delete(fixtureId); }
+}
 
 /** Match events are requested only when needed and shared between concurrent users. */
 export async function fetchApiFootballFixtureEvents(fixtureId: number): Promise<ApiFixtureEvent[]> {

@@ -1,4 +1,5 @@
-import type { Bot, Context } from "grammy";
+import { InputFile, type Bot, type Context } from "grammy";
+import { renderParlayShareCard } from "./parlay-share-card.js";
 import { askBiggy, type BiggyChatMessage, type ProposedParlay } from "../chat/assistant.js";
 import { refundChatUsage, reserveChatUsage, reserveParlayUsage, type ChatTier } from "../chat/usage.js";
 import { isSubscribed, upsertUser } from "../db/users.js";
@@ -110,7 +111,15 @@ export async function handleFreeformMessage(ctx: Context, rawText: string, _bot?
       const session = await loadSession(id);
       if (!link || tier === "free") { await ctx.reply("Connect your paid Biggy account at https://biggy.cc/#integrations to approve and track parlays."); return; }
       if (!session?.parlay || session.googleSub !== link.google_sub) { await ctx.reply("There’s no active proposal in this chat. Ask me to build one first."); return; }
-      try { const answer = await approveLinkedParlay(id, link.google_sub, session); await storeSession(id, session).catch(() => undefined); await ctx.reply(answer); }
+      try {
+        const proposal = session.parlay;
+        const answer = await approveLinkedParlay(id, link.google_sub, session);
+        await storeSession(id, session).catch(() => undefined);
+        if (answer.startsWith("Approved.") && proposal) {
+          try { await ctx.replyWithPhoto(new InputFile(await renderParlayShareCard(proposal), "biggy-parlay.png"), { caption: `${answer}\n\nForward this card to share your parlay. Odds are reference prices at approval.` }); }
+          catch (error) { console.error("[telegram-chat] share card failed:", error instanceof Error ? error.message : "unknown error"); await ctx.reply(`${answer}\n\nYour share card could not be generated right now.`); }
+        } else await ctx.reply(answer);
+      }
       catch { await ctx.reply("I couldn’t safely verify or save this parlay. Please try again."); }
       return;
     }

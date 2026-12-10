@@ -8,6 +8,7 @@ process.env.DATABASE_BACKEND = "d1";
 
 let eventRequests = 0;
 let selectedRequests = 0;
+let statisticsRequests = 0;
 const fixture = (id, home, away, status, date, homeGoals, awayGoals) => ({
   fixture: { id, date, timestamp: Date.parse(date) / 1000, status: { short: status, elapsed: 70 } },
   league: { id: 39, name: "Premier League", country: "England" },
@@ -36,11 +37,14 @@ axios.defaults.adapter = async (config) => {
   } else if (config.url === "/fixtures/events") {
     eventRequests += 1;
     response = params.fixture === 3 ? [] : [{ type: "Goal", team: { name: "Manchester City" }, player: { name: "Test scorer" }, time: { elapsed: 20 }, detail: "Normal Goal" }];
+  } else if (config.url === "/fixtures/statistics") {
+    statisticsRequests += 1;
+    response = [{ team: { name: "Manchester City" }, statistics: [{ type: "Corner Kicks", value: 7 }] }];
   } else throw new Error(`Unexpected provider call: ${config.url}`);
   return { data: { response, errors: [] }, status: 200, statusText: "OK", headers: {}, config };
 };
 
-const { fetchApiFootballMatchEvents, fetchApiFootballSelectedMatch } = await import("../dist/api-football/client.js");
+const { fetchApiFootballMatchEvents, fetchApiFootballSelectedMatch, fetchApiFootballFixtureStatistics } = await import("../dist/api-football/client.js");
 const live = await fetchApiFootballMatchEvents("Chelsea", "Leeds");
 assert.equal(live.match.id ?? live.match.fixtureId, 1);
 assert.equal(live.match.selection, "live");
@@ -49,6 +53,10 @@ const finished = await fetchApiFootballMatchEvents("Manchester City", "Fulham");
 assert.equal(finished.match.id, 2);
 assert.equal(finished.match.selection, "most_recent_completed");
 assert.equal(finished.events[0].player.name, "Test scorer");
+const [stats, statsAgain] = await Promise.all([fetchApiFootballFixtureStatistics(2), fetchApiFootballFixtureStatistics(2)]);
+assert.equal(stats[0].statistics[0].value, 7);
+assert.deepEqual(stats, statsAgain);
+assert.equal(statisticsRequests, 1, "concurrent statistics queries must share one provider call");
 const requestsBeforeCacheHit = eventRequests;
 await fetchApiFootballMatchEvents("Manchester City", "Fulham");
 assert.equal(eventRequests, requestsBeforeCacheHit, "fixture events should be cached");
