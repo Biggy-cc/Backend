@@ -7,6 +7,7 @@ import { runDailyDrop, runRefreshPicks } from "./daily-drop.js";
 import { runNewsBroadcast } from "./news-broadcast.js";
 import { runOddsWatcher } from "./odds-watcher.js";
 import { postNewWins } from "../social/posts.js";
+import { runLiveSocialUpdates } from "../social/live-updates.js";
 
 export function startScheduler() {
   const dailySchedule = process.env.DAILY_CRON ?? "0 8 * * *";
@@ -85,7 +86,7 @@ export function startScheduler() {
   // Free: one news digests/day (RSS is free; fixture list is cached)
   const newsSchedule =
     process.env.NEWS_CRON ?? (freeApiFootball ? "0 9 * * *" : "0 7,11,15,19 * * *");
-  cron.schedule(newsSchedule, async () => {
+  if (process.env.LEGACY_AUTOMATED_NEWS === "1") cron.schedule(newsSchedule, async () => {
     const bot = getBot();
     if (!bot) {
       console.warn("[news] Bot not ready — skipping");
@@ -96,6 +97,10 @@ export function startScheduler() {
     } catch (err) {
       console.error("[news] Failed:", err);
     }
+  });
+
+  if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_LIVE_UPDATES_CRON ?? "*/2 * * * *", () => {
+    void runLiveSocialUpdates().catch((err) => console.error("[social] Live update failed:", err));
   });
 
   const socialMode =

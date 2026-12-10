@@ -1,0 +1,12 @@
+import assert from "node:assert/strict";
+import { scoreUpdate } from "../dist/social/live-updates.js";
+const match = { fixtureId: 123, homeTeam: "Arsenal", awayTeam: "Chelsea", home: 0, away: 0, finished: false, status: "1H", elapsed: 12, competition: "Premier League", competitionCountry: "England", scoreAvailable: true };
+assert.equal(scoreUpdate(undefined, match), null, "initial snapshots must not be posted");
+assert.equal(scoreUpdate(match, match), null, "unchanged scores must not be posted");
+const goal = scoreUpdate(match, { ...match, home: 1, elapsed: 15 });
+assert.equal(goal.key, "live:123:1:0");
+assert.match(goal.text, /Arsenal 1–0 Chelsea/);
+assert.equal(scoreUpdate(match, { ...match, home: 1, scoreAvailable: false }), null);
+assert.equal(scoreUpdate({ ...match, home: 1 }, match), null, "corrections should not be called goals");
+assert.equal(scoreUpdate(match, { ...match, home: 1, competitionCountry: "Botswana" }), null);
+console.log("Live social update checks passed");

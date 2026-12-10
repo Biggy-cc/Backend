@@ -1,6 +1,6 @@
 import { dbGet, dbRun } from "../db/client.js";
 
-export type SocialPostKind = "daily_free" | "pick_update" | "leg_win" | "news";
+export type SocialPostKind = "daily_free" | "pick_update" | "leg_win" | "news" | "live_update";
 
 export async function wasPosted(dedupKey: string): Promise<boolean> {
   const row = await dbGet<{ dedup_key: string }>(

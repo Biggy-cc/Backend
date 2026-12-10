@@ -24,6 +24,7 @@ const KIND_LABELS: Record<SocialPostKind, string> = {
   pick_update: "📣 <b>Post on @Biggy</b> — card update",
   leg_win: "📣 <b>Post on @Biggy</b> — we were right",
   news: "📣 <b>Post on @Biggy</b> — match news",
+  live_update: "📣 <b>Biggy match update</b>",
 };
 
 export async function sendManualSocialDraft(
