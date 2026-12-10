@@ -32,8 +32,8 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <rect width="1200" height="675" fill="#071e18"/><rect x="22" y="22" width="1156" height="631" rx="28" fill="#102a21" stroke="#345144" stroke-width="2"/>
   <defs><clipPath id="card"><rect x="23" y="23" width="1154" height="629" rx="27"/></clipPath></defs>
   <g clip-path="url(#card)" fill="none" stroke="#83ad91" stroke-width="2" opacity=".12">
-    <path d="M600 125 V365 M164 150 H374 V340 H164 M1036 150 H826 V340 H1036"/>
-    <circle cx="600" cy="245" r="120"/>
+    <path d="M600 50 V440 M-160 130 H140 V360 H-160 M1360 130 H1060 V360 H1360"/>
+    <circle cx="600" cy="245" r="145"/>
   </g>
   <image x="55" y="48" width="48" height="48" href="${BIGGY_MARK}"/><text x="110" y="85" font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#ffd700">BIGGY</text>
   <text x="600" y="145" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="3" fill="#ffd700">${escape(short(status, 30))}</text>
