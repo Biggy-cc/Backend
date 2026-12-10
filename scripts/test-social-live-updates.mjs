@@ -9,6 +9,8 @@ assert.match(goal.text, /Arsenal 1–0 Chelsea/);
 assert.equal(scoreUpdate(match, { ...match, home: 1, scoreAvailable: false }), null);
 assert.equal(scoreUpdate({ ...match, home: 1 }, match), null, "corrections should not be called goals");
 assert.equal(scoreUpdate(match, { ...match, home: 1, competitionCountry: "Botswana" }), null);
+assert.equal(scoreUpdate({ ...match, homeTeam: "Bournemouth", awayTeam: "Fulham" }, { ...match, homeTeam: "Bournemouth", awayTeam: "Fulham", home: 1 }), null, "unfeatured matches must not be posted");
+assert.equal(scoreUpdate({ ...match, homeTeam: "Arsenal U19" }, { ...match, homeTeam: "Arsenal U19", awayTeam: "Other U19", home: 1 }), null, "youth teams must not inherit the senior club's priority");
 assert.match(scoreUpdate(match, { ...match, status: "HT" }).text, /Half-time/);
 assert.equal(scoreUpdate({ ...match, status: "HT" }, { ...match, status: "HT" }), null);
 assert.match(scoreUpdate(match, { ...match, status: "FT", finished: true }).text, /Full-time/);

@@ -7,13 +7,27 @@ import { isXConfigured, postTweet } from "./x-client.js";
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1"]);
 const LIVE = new Set(["1H", "2H", "HT", "ET", "BT", "P", "LIVE"]);
 const DOMESTIC_COUNTRIES: Record<string, string> = { "premier league": "england", "la liga": "spain", "serie a": "italy", "bundesliga": "germany", "ligue 1": "france" };
+// Match selection is intentionally narrower than competition selection.
+// Use exact provider names so youth and reserve teams cannot match by accident.
+const FEATURED_CLUBS = new Set([
+  "arsenal", "chelsea", "liverpool", "manchester city", "manchester united", "tottenham", "newcastle", "aston villa",
+  "real madrid", "barcelona", "atletico madrid", "athletic club", "real sociedad",
+  "inter", "ac milan", "juventus", "napoli", "as roma", "atalanta",
+  "bayern munich", "bayern munchen", "borussia dortmund", "bayer leverkusen", "rb leipzig",
+  "paris saint germain", "marseille", "monaco", "ajax", "psv eindhoven", "benfica", "porto", "sporting cp", "celtic", "rangers",
+]);
+const clubName = (name: string) => name.normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+export function isFeaturedMatch(match: ApiFootballScore): boolean {
+  const competition = (match.competition ?? "").toLowerCase();
+  if (!FEATURED.has(competition)) return false;
+  if (DOMESTIC_COUNTRIES[competition] && (match.competitionCountry ?? "").toLowerCase() !== DOMESTIC_COUNTRIES[competition]) return false;
+  return FEATURED_CLUBS.has(clubName(match.homeTeam)) || FEATURED_CLUBS.has(clubName(match.awayTeam));
+}
 const previous = new Map<number, ApiFootballScore>();
 let running = false;
 
 export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore): { key: string; text: string } | null {
-  const competition = (current.competition ?? "").toLowerCase();
-  if (!previousScore || !current.scoreAvailable || !previousScore.scoreAvailable || !FEATURED.has(competition)) return null;
-  if (DOMESTIC_COUNTRIES[competition] && (current.competitionCountry ?? "").toLowerCase() !== DOMESTIC_COUNTRIES[competition]) return null;
+  if (!previousScore || !current.scoreAvailable || !previousScore.scoreAvailable || !isFeaturedMatch(current)) return null;
   const status = current.status.toUpperCase();
   const finished = current.finished && ["FT", "AET", "PEN"].includes(status);
   if ((!LIVE.has(status) && !finished) || current.home < previousScore.home || current.away < previousScore.away) return null;
@@ -29,7 +43,7 @@ export async function runLiveSocialUpdates(): Promise<void> {
   if (running || !isSocialAutoMode() || !isXConfigured()) return;
   running = true;
   try {
-    const matches = await fetchApiFootballLiveScores();
+    const matches = (await fetchApiFootballLiveScores()).filter(isFeaturedMatch);
     const liveIds = new Set(matches.map((match) => match.fixtureId));
     // A match leaving the live feed is not proof of full time. Check its dated result.
     const missing = [...previous.values()].filter((match) => !liveIds.has(match.fixtureId) && match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) < 6 * 60 * 60 * 1000);
