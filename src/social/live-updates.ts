@@ -4,6 +4,7 @@ import { isSocialAutoMode } from "./notify.js";
 import { isXConfigured, isXTemporarilyPaused, postTweet } from "./x-client.js";
 import { wasPosted } from "./store.js";
 import { fetchResearchNews, type ResearchNews } from "../news/google.js";
+import { renderMatchGraphic } from "./graphics.js";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1"]);
@@ -81,7 +82,8 @@ export async function runLiveSocialUpdates(): Promise<void> {
       if (!claim) { previous.set(match.fixtureId, match); continue; }
       posted++;
       try {
-        const tweetId = await postTweet(update.text);
+        const graphic = await renderMatchGraphic(match, "score").catch(() => undefined);
+        const tweetId = await postTweet(update.text, graphic);
         if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
         else console.error("[social] X post failed or could not be confirmed; manual review required", update.key);
       } catch { console.error("[social] X post outcome unknown; manual review required", update.key); }
@@ -109,7 +111,9 @@ export async function runLiveSocialUpdates(): Promise<void> {
         if (!claim) continue;
         posted++; previews++;
         try {
-          const tweetId = await postTweet(update.text);
+          const graphicDetail = injuryReports.get(match.fixtureId)?.reports.find((item) => item.player && item.team && item.reason && item.reason !== "Not specified");
+          const graphic = await renderMatchGraphic(match, "preview", graphicDetail ? `${graphicDetail.player} (${graphicDetail.team}): ${graphicDetail.reason}` : undefined).catch(() => undefined);
+          const tweetId = await postTweet(update.text, graphic);
           if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
           else console.error("[social] X preview failed or could not be confirmed; manual review required", update.key);
         } catch { console.error("[social] X preview outcome unknown; manual review required", update.key); }
