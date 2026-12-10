@@ -27,6 +27,14 @@ export function isFeaturedMatch(match: ApiFootballScore): boolean {
   if (competition === "europa league" || competition === "champions league") return true;
   return FEATURED_CLUBS.has(clubName(match.homeTeam)) || FEATURED_CLUBS.has(clubName(match.awayTeam));
 }
+export function selectFeaturedMatches(matches: ApiFootballScore[], retained: Set<number> = new Set(), limit = 3): ApiFootballScore[] {
+  const priority = (match: ApiFootballScore) => {
+    const competition = (match.competition ?? "").toLowerCase().replace(/^uefa\s+/, "").trim();
+    const competitionWeight: Record<string, number> = { "champions league": 70, "europa league": 55, "premier league": 50, "la liga": 45, "serie a": 40, "bundesliga": 40, "ligue 1": 35, "europa conference league": 25 };
+    return (competitionWeight[competition] ?? 0) + (FEATURED_CLUBS.has(clubName(match.homeTeam)) ? 20 : 0) + (FEATURED_CLUBS.has(clubName(match.awayTeam)) ? 20 : 0);
+  };
+  return matches.filter(isFeaturedMatch).sort((a, b) => Number(retained.has(b.fixtureId)) - Number(retained.has(a.fixtureId)) || priority(b) - priority(a) || a.fixtureId - b.fixtureId).slice(0, limit);
+}
 const previous = new Map<number, ApiFootballScore>();
 let running = false;
 let lastPreviewCheck = 0;
@@ -77,7 +85,11 @@ export async function runLiveSocialUpdates(): Promise<void> {
   if (running || !isSocialAutoMode() || !isXConfigured() || isXTemporarilyPaused()) return;
   running = true;
   try {
-    const matches = (await fetchApiFootballLiveScores()).filter(isFeaturedMatch);
+    const liveFeed = await fetchApiFootballLiveScores();
+    const allLiveIds = new Set(liveFeed.map((match) => match.fixtureId));
+    // Reserve slots for tracked matches temporarily absent from the live feed until their result is verified.
+    const missingTracked = [...previous.values()].filter((match) => !allLiveIds.has(match.fixtureId) && !match.finished && match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) < 6 * 60 * 60 * 1000);
+    const matches = selectFeaturedMatches(liveFeed, new Set(previous.keys()), Math.max(0, 3 - missingTracked.length));
     const liveIds = new Set(matches.map((match) => match.fixtureId));
     // A match leaving the live feed is not proof of full time. Check its dated result.
     const missing = [...previous.values()].filter((match) => !liveIds.has(match.fixtureId) && match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) < 6 * 60 * 60 * 1000);
@@ -88,12 +100,12 @@ export async function runLiveSocialUpdates(): Promise<void> {
     }
     let posted = 0;
     const daily = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM social_posts WHERE kind = ? AND created_at >= date('now')", "live_update");
-    const dailyLimit = Math.min(50, Math.max(1, Number(process.env.X_DAILY_POST_LIMIT) || 10));
+    const dailyLimit = Math.min(50, Math.max(1, Number(process.env.X_DAILY_POST_LIMIT) || 20));
     for (const match of matches) {
       const prior = previous.get(match.fixtureId);
       let update = scoreUpdate(prior, match);
       if (!update) { previous.set(match.fixtureId, match); continue; }
-      if (posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
+      if (posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit) { previous.set(match.fixtureId, match); continue; }
       // Fetch events only for a detected update, and never hold up a post indefinitely.
       if (!match.finished && match.status.toUpperCase() !== "HT") {
         const events = await Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 2500))]);
@@ -116,7 +128,8 @@ export async function runLiveSocialUpdates(): Promise<void> {
     if (Date.now() - lastPreviewCheck >= 30 * 60_000 && Number(daily?.count ?? 0) + posted < dailyLimit) {
       lastPreviewCheck = Date.now();
       const date = new Date().toISOString().slice(0, 10);
-      const candidates = (await fetchApiFootballScoresByDate(date)).filter((match) => matchPreview(match));
+      const availableSlots = Math.max(0, 3 - matches.filter((match) => !match.finished).length - missingTracked.length);
+      const candidates = selectFeaturedMatches((await fetchApiFootballScoresByDate(date)).filter((match) => matchPreview(match)), new Set(), availableSlots);
       const upcoming: ApiFootballScore[] = [];
       for (const match of candidates) {
         if (!(await wasPosted(`live:${match.fixtureId}:preview`))) upcoming.push(match);

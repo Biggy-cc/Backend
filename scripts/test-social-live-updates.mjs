@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { scoreUpdate, matchPreview, isFeaturedMatch } from "../dist/social/live-updates.js";
+import { scoreUpdate, matchPreview, isFeaturedMatch, selectFeaturedMatches } from "../dist/social/live-updates.js";
 const match = { fixtureId: 123, homeTeam: "Arsenal", awayTeam: "Chelsea", home: 0, away: 0, finished: false, status: "1H", elapsed: 12, competition: "Premier League", competitionCountry: "England", scoreAvailable: true };
 for (const competition of ["Europa League", "UEFA Europa League", "Champions League", "UEFA Champions League"]) {
   const european = { ...match, competition, competitionCountry: "World", homeTeam: "Unlisted Club", awayTeam: "Another Club" };
@@ -7,6 +7,15 @@ for (const competition of ["Europa League", "UEFA Europa League", "Champions Lea
   assert.ok(scoreUpdate(european, { ...european, home: 1 }), `${competition} should generate score updates`);
 }
 assert.equal(isFeaturedMatch({ ...match, competition: "UEFA Youth League", homeTeam: "Unlisted Club", awayTeam: "Another Club" }), false);
+const candidates = [
+  { ...match, fixtureId: 1, competition: "UEFA Europa League", homeTeam: "Unknown", awayTeam: "Other" },
+  { ...match, fixtureId: 2, competition: "UEFA Champions League", homeTeam: "Arsenal", awayTeam: "Chelsea" },
+  { ...match, fixtureId: 3, competition: "UEFA Europa League", homeTeam: "AC Milan", awayTeam: "Other" },
+  { ...match, fixtureId: 4, competition: "UEFA Europa League", homeTeam: "Unknown", awayTeam: "Other" },
+];
+assert.deepEqual(selectFeaturedMatches(candidates).map((item) => item.fixtureId), [2, 3, 1]);
+assert.deepEqual(selectFeaturedMatches(candidates, new Set([4])).map((item) => item.fixtureId), [4, 2, 3]);
+assert.equal(selectFeaturedMatches(candidates, new Set(), 0).length, 0);
 assert.equal(scoreUpdate(undefined, match), null, "initial snapshots must not be posted");
 assert.equal(scoreUpdate(match, match), null, "unchanged scores must not be posted");
 const goal = scoreUpdate(match, { ...match, home: 1, elapsed: 15 });
