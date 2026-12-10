@@ -1,8 +1,9 @@
 import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, fetchFixtureInjuries, fetchFixtureLineups, type ApiFootballScore, type FixtureInjuryReport } from "../api-football/client.js";
 import { dbGet, dbRun } from "../db/client.js";
 import { isSocialAutoMode } from "./notify.js";
-import { isXConfigured, postTweet } from "./x-client.js";
+import { isXConfigured, isXTemporarilyPaused, postTweet } from "./x-client.js";
 import { wasPosted } from "./store.js";
+import { fetchResearchNews, type ResearchNews } from "../news/google.js";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1"]);
@@ -28,13 +29,17 @@ const previous = new Map<number, ApiFootballScore>();
 let running = false;
 let lastPreviewCheck = 0;
 
-export function matchPreview(match: ApiFootballScore, now = Date.now(), news?: { injuries?: FixtureInjuryReport; formations?: string[] }): { key: string; text: string } | null {
+export function matchPreview(match: ApiFootballScore, now = Date.now(), news?: { injuries?: FixtureInjuryReport; formations?: string[]; reports?: ResearchNews }): { key: string; text: string } | null {
   if (!isFeaturedMatch(match) || !["NS", "TBD"].includes(match.status.toUpperCase()) || !match.kickoffAt || match.status.toUpperCase() === "TBD") return null;
   const minutes = (Date.parse(match.kickoffAt) - now) / 60_000;
   if (!Number.isFinite(minutes) || minutes < 30 || minutes > 100) return null;
   const injury = news?.injuries?.status === "reports_found" ? news.injuries.reports.find((item) => item.player && item.team && item.reason && item.reason !== "Not specified") : undefined;
   const detail = injury ? `\nMatch feed reports: ${injury.player} (${injury.team}), ${injury.reason}.` : news?.formations?.length === 2 ? `\nMatch feed formations: ${news.formations.join(" · ")}.` : "";
-  return { key: `live:${match.fixtureId}:preview`, text: `${match.competition}\n${match.homeTeam} vs ${match.awayTeam} kicks off soon.${detail}\n\nWho are you backing?` };
+  const base = `${match.competition}\n${match.homeTeam} vs ${match.awayTeam} kicks off soon.${detail}\n\nWho are you backing?`;
+  const article = news?.reports?.status === "reports_found" ? news.reports.articles.find((item) => item.source !== "Google News" && /^https:\/\//.test(item.url) && Date.parse(item.publishedAt) <= now && now - Date.parse(item.publishedAt) <= 48 * 60 * 60_000) : undefined;
+  // Keep the link intact; omit the report if it would make X truncate it.
+  const report = article ? `\n\n${article.source}: ${article.title.slice(0, 100)}\n${article.url}` : "";
+  return { key: `live:${match.fixtureId}:preview`, text: report && base.length + report.length <= 280 ? base + report : base };
 }
 
 export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore): { key: string; text: string } | null {
@@ -51,7 +56,7 @@ export function scoreUpdate(previousScore: ApiFootballScore | undefined, current
 
 /** Opt-in only. Prime from the shared feed, then post score changes, never an old snapshot. */
 export async function runLiveSocialUpdates(): Promise<void> {
-  if (running || !isSocialAutoMode() || !isXConfigured()) return;
+  if (running || !isSocialAutoMode() || !isXConfigured() || isXTemporarilyPaused()) return;
   running = true;
   try {
     const matches = (await fetchApiFootballLiveScores()).filter(isFeaturedMatch);
@@ -95,9 +100,9 @@ export async function runLiveSocialUpdates(): Promise<void> {
       const injuryReports = upcoming.length ? await fetchFixtureInjuries(upcoming.map((match) => match.fixtureId)) : new Map<number, FixtureInjuryReport>();
       let previews = 0;
       for (const match of upcoming) {
-        const lineup = await fetchFixtureLineups(match.fixtureId, match.kickoffAt!);
+        const [lineup, reports] = await Promise.all([fetchFixtureLineups(match.fixtureId, match.kickoffAt!), fetchResearchNews(match.homeTeam, match.awayTeam)]);
         const formations = lineup.status === "available" && lineup.teams.length === 2 && lineup.teams.every((team) => team.startingXI.length === 11 && team.formation) ? lineup.teams.map((team) => `${team.team} ${team.formation}`) : undefined;
-        const update = matchPreview(match, Date.now(), { injuries: injuryReports.get(match.fixtureId), formations });
+        const update = matchPreview(match, Date.now(), { injuries: injuryReports.get(match.fixtureId), formations, reports });
         if (!update || previews >= 2 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
         const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text);
         if (!claim) continue;

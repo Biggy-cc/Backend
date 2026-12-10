@@ -1,5 +1,8 @@
 import crypto from "node:crypto";
 
+let pausedUntil = 0;
+export function isXTemporarilyPaused(): boolean { return Date.now() < pausedUntil; }
+
 export function isXConfigured(): boolean {
   return Boolean(
     process.env.X_API_KEY?.trim() &&
@@ -70,6 +73,7 @@ export async function postTweet(text: string): Promise<string | null> {
   });
 
   if (!res.ok) {
+    if (res.status === 402 || res.status === 429) pausedUntil = Date.now() + 60 * 60_000;
     const err = await res.text().catch(() => "");
     console.error("[x] Post failed:", res.status, err);
     return null;
