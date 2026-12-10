@@ -30,6 +30,13 @@ CREATE TABLE IF NOT EXISTS google_workspace (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS google_sessions (
+  token_hash TEXT PRIMARY KEY,
+  google_sub TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS telegram_google_links (
   telegram_id INTEGER PRIMARY KEY,
   google_sub TEXT NOT NULL UNIQUE,

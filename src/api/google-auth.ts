@@ -1,4 +1,5 @@
-import { createPublicKey, verify, type JsonWebKey } from "node:crypto";
+import { createHash, createPublicKey, randomBytes, verify, type JsonWebKey } from "node:crypto";
+import { dbGet, dbRun } from "../db/client.js";
 
 const GOOGLE_CLIENT_ID = "974976986420-ge2cfqm49h4hq2dhb56eec9gbm2cuc7a.apps.googleusercontent.com";
 const GOOGLE_JWKS_URL = "https://www.googleapis.com/oauth2/v3/certs";
@@ -34,9 +35,25 @@ async function googleKeys(): Promise<GoogleKey[]> {
 
 export type VerifiedGoogleUser = { sub: string; email: string; name: string; picture: string | null };
 
+const sessionHash = (token: string) => createHash("sha256").update(token).digest("hex");
+export async function createAccountSession(user: VerifiedGoogleUser): Promise<{ token: string; expiresAt: string }> {
+  const token = `bg1.${randomBytes(32).toString("base64url")}`;
+  const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60_000).toISOString();
+  await dbRun("INSERT INTO google_sessions (token_hash, google_sub, expires_at) VALUES (?, ?, ?)", sessionHash(token), user.sub, expiresAt);
+  return { token, expiresAt };
+}
+export async function revokeAccountSession(token: string): Promise<void> {
+  if (/^bg1\.[A-Za-z0-9_-]{43}$/.test(token)) await dbRun("DELETE FROM google_sessions WHERE token_hash = ?", sessionHash(token));
+}
+
 /** Verify Google's signed ID token on the server before using its identity. */
 export async function verifyGoogleCredential(credential: string): Promise<VerifiedGoogleUser> {
   if (typeof credential !== "string" || credential.length > 12_000) throw new Error("Invalid Google credential");
+  if (/^bg1\.[A-Za-z0-9_-]{43}$/.test(credential)) {
+    const row = await dbGet<{ google_sub: string; email: string; display_name: string; picture_url: string | null; expires_at: string }>("SELECT a.google_sub, a.email, a.display_name, a.picture_url, s.expires_at FROM google_sessions s JOIN google_accounts a ON a.google_sub = s.google_sub WHERE s.token_hash = ?", sessionHash(credential));
+    if (!row || !Number.isFinite(Date.parse(row.expires_at)) || Date.parse(row.expires_at) <= Date.now()) throw new Error("Invalid or expired account session");
+    return { sub: row.google_sub, email: row.email, name: row.display_name, picture: row.picture_url };
+  }
   const parts = credential.split(".");
   if (parts.length !== 3 || !parts[0] || !parts[1] || !parts[2]) throw new Error("Invalid Google credential");
   let header: { alg?: string; kid?: string };

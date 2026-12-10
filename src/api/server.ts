@@ -15,7 +15,7 @@ import { getLiveScoresPayload, getTodayScoresPayload } from "./live-scores.js";
 import { getLeaguesPayload, getStandingsPayload } from "./leagues.js";
 import { getFootballFeedHealth } from "../api-football/client.js";
 import { randomUUID } from "node:crypto";
-import { verifyGoogleCredential } from "./google-auth.js";
+import { createAccountSession, revokeAccountSession, verifyGoogleCredential } from "./google-auth.js";
 import { getVerifiedGoogleAccess, upsertGoogleAccount } from "../db/google-accounts.js";
 import { readWorkspace, validateWorkspace, writeWorkspace } from "../db/google-workspace.js";
 import { startGoogleCheckout, getGoogleCheckout } from "./google-checkout.js";
@@ -94,11 +94,21 @@ export function startApiServer(port: number, host = "0.0.0.0") {
         }
         await upsertGoogleAccount(user);
         const subscription = await getVerifiedGoogleAccess(user);
-        sendJson(res, 200, { user, ...subscription }, { "Cache-Control": "no-store" });
+        const session = await createAccountSession(user);
+        sendJson(res, 200, { user, session, ...subscription }, { "Cache-Control": "no-store" });
       } catch (err) {
         console.error("[api] Google sign-in failed:", err instanceof Error ? err.message : "unknown error");
         sendJson(res, 503, { error: "Account service is temporarily unavailable. Please try again." });
       }
+      return;
+    }
+
+    if (req.method === "POST" && url === "/api/google/signout") {
+      try {
+        const body = await readJsonBody<{ credential?: string }>(req);
+        await revokeAccountSession(body.credential ?? "");
+        sendJson(res, 200, { ok: true }, { "Cache-Control": "no-store" });
+      } catch { sendJson(res, 503, { error: "Could not end session." }); }
       return;
     }
 
