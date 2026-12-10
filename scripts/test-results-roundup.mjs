@@ -1,0 +1,15 @@
+import assert from "node:assert/strict";
+import { buildResultsRoundups } from "../dist/social/results-roundup.js";
+const base = { fixtureId: 1, homeTeam: "Arsenal", awayTeam: "Chelsea", home: 2, away: 1, status: "FT", finished: true, scoreAvailable: true, competition: "Premier League", competitionCountry: "England" };
+const date = "2026-12-10";
+assert.match(buildResultsRoundups([base], date)[0].text, /Arsenal 2–1 Chelsea/);
+assert.equal(buildResultsRoundups([base, { ...base, status: "NS", finished: false }], date).length, 0, "wait for remaining fixtures");
+assert.equal(buildResultsRoundups([{ ...base, scoreAvailable: false }], date).length, 0, "never invent scores");
+assert.equal(buildResultsRoundups([{ ...base, competitionCountry: "Botswana" }], date).length, 0, "exclude unrelated leagues");
+assert.match(buildResultsRoundups([{ ...base, competition: "UEFA Champions League", competitionCountry: "World" }], date)[0].text, /Champions League results/);
+const many = Array.from({ length: 20 }, (_, i) => ({ ...base, fixtureId: i, homeTeam: `Home club number ${i}`, awayTeam: `Away club number ${i}` }));
+const posts = buildResultsRoundups(many, date);
+assert.ok(posts.length > 1);
+assert.ok(posts.every((post) => post.text.length <= 280));
+assert.equal(posts.flatMap((post) => post.text.split("\n")).filter((line) => /Home club number/.test(line)).length, 20);
+console.log("Results roundup checks passed");

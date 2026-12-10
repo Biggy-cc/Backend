@@ -8,6 +8,7 @@ import { runNewsBroadcast } from "./news-broadcast.js";
 import { runOddsWatcher } from "./odds-watcher.js";
 import { postNewWins } from "../social/posts.js";
 import { runLiveSocialUpdates } from "../social/live-updates.js";
+import { runResultsRoundups } from "../social/results-roundup.js";
 
 export function startScheduler() {
   const dailySchedule = process.env.DAILY_CRON ?? "0 8 * * *";
@@ -102,6 +103,9 @@ export function startScheduler() {
   if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_LIVE_UPDATES_CRON ?? "* * * * *", () => {
     void runLiveSocialUpdates().catch((err) => console.error("[social] Live update failed:", err));
   });
+  if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_RESULTS_ROUNDUP_CRON ?? "15 0-3,20-23 * * *", () => {
+    void runResultsRoundups().catch((err) => console.error("[social] Results roundup failed:", err));
+  }, { timezone: "UTC" });
 
   const socialMode =
     process.env.SOCIAL_MODE?.trim().toLowerCase() === "auto" ? "auto/X" : "manual/Telegram";
