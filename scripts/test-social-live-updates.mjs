@@ -18,6 +18,8 @@ assert.equal(scoreUpdate(match, { ...match, status: "PST", finished: true }), nu
 const now = Date.parse("2026-12-10T18:00:00Z");
 const next = { ...match, status: "NS", kickoffAt: "2026-12-10T19:00:00Z" };
 assert.match(matchPreview(next, now).text, /Who are you backing/);
+assert.match(matchPreview(next, now, { injuries: { status: "reports_found", checkedAt: "", reports: [{ player: "Test Player", team: "Arsenal", type: "Missing Fixture", reason: "Knee injury" }] } }).text, /Match feed reports: Test Player/);
+assert.doesNotMatch(matchPreview(next, now, { injuries: { status: "unavailable", checkedAt: "", reports: [] } }).text, /injur/i);
 assert.equal(matchPreview({ ...next, status: "TBD" }, now), null);
 assert.equal(matchPreview({ ...next, kickoffAt: "2026-12-10T18:10:00Z" }, now), null);
 console.log("Live social update checks passed");

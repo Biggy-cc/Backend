@@ -1,7 +1,8 @@
-import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, type ApiFootballScore } from "../api-football/client.js";
+import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, fetchFixtureInjuries, fetchFixtureLineups, type ApiFootballScore, type FixtureInjuryReport } from "../api-football/client.js";
 import { dbGet, dbRun } from "../db/client.js";
 import { isSocialAutoMode } from "./notify.js";
 import { isXConfigured, postTweet } from "./x-client.js";
+import { wasPosted } from "./store.js";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1"]);
@@ -27,11 +28,13 @@ const previous = new Map<number, ApiFootballScore>();
 let running = false;
 let lastPreviewCheck = 0;
 
-export function matchPreview(match: ApiFootballScore, now = Date.now()): { key: string; text: string } | null {
+export function matchPreview(match: ApiFootballScore, now = Date.now(), news?: { injuries?: FixtureInjuryReport; formations?: string[] }): { key: string; text: string } | null {
   if (!isFeaturedMatch(match) || !["NS", "TBD"].includes(match.status.toUpperCase()) || !match.kickoffAt || match.status.toUpperCase() === "TBD") return null;
   const minutes = (Date.parse(match.kickoffAt) - now) / 60_000;
   if (!Number.isFinite(minutes) || minutes < 30 || minutes > 100) return null;
-  return { key: `live:${match.fixtureId}:preview`, text: `${match.competition}\n${match.homeTeam} vs ${match.awayTeam} kicks off soon.\n\nWho are you backing?` };
+  const injury = news?.injuries?.status === "reports_found" ? news.injuries.reports.find((item) => item.player && item.team && item.reason && item.reason !== "Not specified") : undefined;
+  const detail = injury ? `\nMatch feed reports: ${injury.player} (${injury.team}), ${injury.reason}.` : news?.formations?.length === 2 ? `\nMatch feed formations: ${news.formations.join(" · ")}.` : "";
+  return { key: `live:${match.fixtureId}:preview`, text: `${match.competition}\n${match.homeTeam} vs ${match.awayTeam} kicks off soon.${detail}\n\nWho are you backing?` };
 }
 
 export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore): { key: string; text: string } | null {
@@ -83,10 +86,18 @@ export async function runLiveSocialUpdates(): Promise<void> {
     if (Date.now() - lastPreviewCheck >= 30 * 60_000 && Number(daily?.count ?? 0) + posted < dailyLimit) {
       lastPreviewCheck = Date.now();
       const date = new Date().toISOString().slice(0, 10);
-      const upcoming = (await fetchApiFootballScoresByDate(date)).filter(isFeaturedMatch);
+      const candidates = (await fetchApiFootballScoresByDate(date)).filter((match) => matchPreview(match));
+      const upcoming: ApiFootballScore[] = [];
+      for (const match of candidates) {
+        if (!(await wasPosted(`live:${match.fixtureId}:preview`))) upcoming.push(match);
+        if (upcoming.length === 2) break;
+      }
+      const injuryReports = upcoming.length ? await fetchFixtureInjuries(upcoming.map((match) => match.fixtureId)) : new Map<number, FixtureInjuryReport>();
       let previews = 0;
       for (const match of upcoming) {
-        const update = matchPreview(match);
+        const lineup = await fetchFixtureLineups(match.fixtureId, match.kickoffAt!);
+        const formations = lineup.status === "available" && lineup.teams.length === 2 && lineup.teams.every((team) => team.startingXI.length === 11 && team.formation) ? lineup.teams.map((team) => `${team.team} ${team.formation}`) : undefined;
+        const update = matchPreview(match, Date.now(), { injuries: injuryReports.get(match.fixtureId), formations });
         if (!update || previews >= 2 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
         const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text);
         if (!claim) continue;
