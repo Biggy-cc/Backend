@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { buildResultsRoundups } from "../dist/social/results-roundup.js";
+import { renderResultsGraphic } from "../dist/social/graphics.js";
 const base = { fixtureId: 1, homeTeam: "Arsenal", awayTeam: "Chelsea", home: 2, away: 1, status: "FT", finished: true, scoreAvailable: true, competition: "Premier League", competitionCountry: "England" };
 const date = "2026-12-10";
 assert.match(buildResultsRoundups([base], date)[0].text, /Arsenal 2–1 Chelsea/);
@@ -11,5 +12,8 @@ const many = Array.from({ length: 20 }, (_, i) => ({ ...base, fixtureId: i, home
 const posts = buildResultsRoundups(many, date);
 assert.ok(posts.length > 1);
 assert.ok(posts.every((post) => post.text.length <= 280));
+assert.ok(posts.every((post) => post.matches.length <= 5 && post.pages === posts.length));
 assert.equal(posts.flatMap((post) => post.text.split("\n")).filter((line) => /Home club number/.test(line)).length, 20);
+const png = await renderResultsGraphic(posts[0].competition, posts[0].date, posts[0].matches, posts[0].page, posts[0].pages);
+assert.equal(png.subarray(0, 8).toString("hex"), "89504e470d0a1a0a");
 console.log("Results roundup checks passed");
