@@ -31,10 +31,17 @@ assert.equal(await postTweet("Live update", image), "post123");
 assert.equal(calls[0].body.media_category, "tweet_image");
 assert.deepEqual(calls[1].body.media.media_ids, ["media123"]);
 calls.length = 0;
+assert.equal(await postTweet("Roundup", [image, image], { requireAllMedia: true }), "post123");
+assert.equal(calls.filter((call) => String(call.url).includes("media/upload")).length, 2);
+assert.deepEqual(calls[2].body.media.media_ids, ["media123", "media123"]);
+calls.length = 0;
 globalThis.fetch = async (url, options) => {
   calls.push({ url, body: JSON.parse(options.body) });
   return String(url).includes("media/upload") ? new Response("error", { status: 500 }) : new Response(JSON.stringify({ data: { id: "post124" } }), { status: 200 });
 };
 assert.equal(await postTweet("Live update", image), "post124");
 assert.equal(calls[1].body.media, undefined);
+calls.length = 0;
+await assert.rejects(postTweet("Roundup", [image, image], { requireAllMedia: true }));
+assert.ok(calls.every((call) => String(call.url).includes("media/upload")), "incomplete roundup images must not be posted");
 console.log("Social graphics and upload checks passed");

@@ -37,6 +37,12 @@ CREATE TABLE IF NOT EXISTS google_sessions (
   created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS social_editorial_slates (
+  slate_date TEXT PRIMARY KEY,
+  fixtures_json TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS telegram_google_links (
   telegram_id INTEGER PRIMARY KEY,
   google_sub TEXT NOT NULL UNIQUE,

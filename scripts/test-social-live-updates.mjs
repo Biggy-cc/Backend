@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { scoreUpdate, matchPreview, isFeaturedMatch, selectFeaturedMatches } from "../dist/social/live-updates.js";
+import { scoreUpdate, matchPreview, isFeaturedMatch, selectFeaturedMatches, matchStatistic, redCardReports } from "../dist/social/live-updates.js";
+import { formatDailySlate, selectDailyCoverage } from "../dist/social/editorial-slate.js";
 const match = { fixtureId: 123, homeTeam: "Arsenal", awayTeam: "Chelsea", home: 0, away: 0, finished: false, status: "1H", elapsed: 12, competition: "Premier League", competitionCountry: "England", scoreAvailable: true };
 for (const competition of ["Europa League", "UEFA Europa League", "Champions League", "UEFA Champions League"]) {
   const european = { ...match, competition, competitionCountry: "World", homeTeam: "Unlisted Club", awayTeam: "Another Club" };
@@ -16,6 +17,18 @@ const candidates = [
 assert.deepEqual(selectFeaturedMatches(candidates).map((item) => item.fixtureId), [2, 3, 1]);
 assert.deepEqual(selectFeaturedMatches(candidates, new Set([4])).map((item) => item.fixtureId), [4, 2, 3]);
 assert.equal(selectFeaturedMatches(candidates, new Set(), 0).length, 0);
+assert.match(formatDailySlate({ date: "2026-12-10", fixtures: [{ ...match, kickoffAt: "2026-12-10T18:00:00Z" }] }), /18:00 · Arsenal v Chelsea/);
+const sameTime = Array.from({ length: 4 }, (_, index) => ({ ...match, fixtureId: index, kickoffAt: "2026-12-10T18:00:00Z" }));
+const later = { ...match, fixtureId: 5, kickoffAt: "2026-12-10T21:00:00Z" };
+assert.deepEqual(selectDailyCoverage([...sameTime, later], "2026-12-10").map((item) => item.fixtureId), [0, 1, 2, 5]);
+const statistics = [{ team: { name: "Arsenal" }, statistics: [{ type: "Shots on Goal", value: 5 }] }, { team: { name: "Chelsea" }, statistics: [{ type: "Shots on Goal", value: 2 }] }];
+assert.match(matchStatistic(match, statistics), /Arsenal 5–2 Chelsea/);
+assert.equal(matchStatistic(match, [{ team: { name: "Arsenal" }, statistics: [] }]), null);
+assert.match(scoreUpdate(match, { ...match, status: "HT" }, [], statistics).text, /Shots on target/);
+const red = [{ type: "Card", detail: "Second Yellow card", player: { name: "A. Player" }, team: { name: "Arsenal" }, time: { elapsed: 40 } }, { type: "Card", detail: "Yellow Card", player: { name: "B. Player" } }];
+assert.match(redCardReports(match, red)[0].text, /A\. Player is sent off after a second yellow/);
+assert.equal(redCardReports(match, red).length, 1);
+assert.deepEqual(redCardReports({ ...match, scoreAvailable: false }, red), []);
 assert.equal(scoreUpdate(undefined, match), null, "initial snapshots must not be posted");
 assert.equal(scoreUpdate(match, match), null, "unchanged scores must not be posted");
 const goal = scoreUpdate(match, { ...match, home: 1, elapsed: 15 });
@@ -23,7 +36,9 @@ assert.equal(goal.key, "live:123:1:0");
 assert.match(goal.text, /Arsenal 1–0 Chelsea/);
 assert.match(goal.text, /Goal!/);
 const scored = scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", detail: "Normal Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 14 } }]);
-assert.match(scored.text, /A\. Player scores for Arsenal \(14′\)/);
+assert.match(scored.text, /A\. Player opens the scoring for Arsenal \(14′\)/);
+assert.match(scoreUpdate({ ...match, home: 0, away: 1 }, { ...match, home: 1, away: 1 }).text, /level the match/);
+assert.match(scoreUpdate({ ...match, home: 1, away: 0 }, { ...match, home: 2, away: 0 }).text, /extend their lead/);
 assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", detail: "Own Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 14 } }]).text, /A\. Player/);
 assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", team: { name: "Chelsea" }, player: { name: "A. Player" }, time: { elapsed: 14 } }]).text, /A\. Player/);
 assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 2 } }]).text, /A\. Player/);

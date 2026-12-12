@@ -1,15 +1,17 @@
-import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, fetchApiFootballFixtureEvents, fetchFixtureInjuries, fetchFixtureLineups, type ApiFootballScore, type FixtureInjuryReport } from "../api-football/client.js";
+import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, fetchApiFootballFixtureEvents, fetchApiFootballFixtureStatistics, fetchFixtureInjuries, fetchFixtureLineups, type ApiFootballScore, type FixtureInjuryReport } from "../api-football/client.js";
 import { dbGet, dbRun } from "../db/client.js";
 import { isSocialAutoMode } from "./notify.js";
 import { isXConfigured, isXTemporarilyPaused, postTweet } from "./x-client.js";
 import { wasPosted } from "./store.js";
 import { fetchResearchNews, type ResearchNews } from "../news/google.js";
 import { graphicGoals, renderMatchGraphic } from "./graphics.js";
+import { readEditorialSlate } from "./editorial-slate.js";
+import { createHash } from "node:crypto";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
-const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1"]);
+const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1", "fa cup", "copa del rey", "coppa italia", "dfb pokal", "coupe de france"]);
 const LIVE = new Set(["1H", "2H", "HT", "ET", "BT", "P", "LIVE"]);
-const DOMESTIC_COUNTRIES: Record<string, string> = { "premier league": "england", "la liga": "spain", "serie a": "italy", "bundesliga": "germany", "ligue 1": "france" };
+const DOMESTIC_COUNTRIES: Record<string, string> = { "premier league": "england", "la liga": "spain", "serie a": "italy", "bundesliga": "germany", "ligue 1": "france", "fa cup": "england", "copa del rey": "spain", "coppa italia": "italy", "dfb pokal": "germany", "coupe de france": "france" };
 // Match selection is intentionally narrower than competition selection.
 // Use exact provider names so youth and reserve teams cannot match by accident.
 const FEATURED_CLUBS = new Set([
@@ -30,13 +32,14 @@ export function isFeaturedMatch(match: ApiFootballScore): boolean {
 export function selectFeaturedMatches(matches: ApiFootballScore[], retained: Set<number> = new Set(), limit = 3): ApiFootballScore[] {
   const priority = (match: ApiFootballScore) => {
     const competition = (match.competition ?? "").toLowerCase().replace(/^uefa\s+/, "").trim();
-    const competitionWeight: Record<string, number> = { "champions league": 70, "europa league": 55, "premier league": 50, "la liga": 45, "serie a": 40, "bundesliga": 40, "ligue 1": 35, "europa conference league": 25 };
+    const competitionWeight: Record<string, number> = { "champions league": 70, "europa league": 55, "premier league": 50, "fa cup": 46, "copa del rey": 43, "la liga": 45, "serie a": 40, "bundesliga": 40, "ligue 1": 35, "coppa italia": 38, "dfb pokal": 38, "coupe de france": 33, "europa conference league": 25 };
     return (competitionWeight[competition] ?? 0) + (FEATURED_CLUBS.has(clubName(match.homeTeam)) ? 20 : 0) + (FEATURED_CLUBS.has(clubName(match.awayTeam)) ? 20 : 0);
   };
   return matches.filter(isFeaturedMatch).sort((a, b) => Number(retained.has(b.fixtureId)) - Number(retained.has(a.fixtureId)) || priority(b) - priority(a) || a.fixtureId - b.fixtureId).slice(0, limit);
 }
 const previous = new Map<number, ApiFootballScore>();
 const finalEventWait = new Map<number, number>();
+const cardWatch = new Map<number, { checkedAt: number; seen: Set<string> }>();
 let running = false;
 let lastPreviewCheck = 0;
 
@@ -54,7 +57,29 @@ export function matchPreview(match: ApiFootballScore, now = Date.now(), news?: {
 }
 
 type MatchEvent = Awaited<ReturnType<typeof fetchApiFootballFixtureEvents>>[number];
-export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore, events: MatchEvent[] = []): { key: string; text: string } | null {
+export function redCardReports(match: ApiFootballScore, events: MatchEvent[]): Array<{ key: string; text: string }> {
+  if (!match.scoreAvailable || !LIVE.has(match.status.toUpperCase())) return [];
+  return events.filter((event) => event.type?.toLowerCase() === "card" && /^(red card|second yellow card)$/i.test(event.detail ?? "") && event.player?.name && event.team?.name && event.time?.elapsed != null).map((event) => {
+    const time = `${event.time!.elapsed}${event.time!.extra ? `+${event.time!.extra}` : ""}′`;
+    const action = /second yellow/i.test(event.detail ?? "") ? "is sent off after a second yellow" : "is sent off";
+    const identity = `${event.team!.name}|${event.player!.name}|${time}|${event.detail}`;
+    const id = createHash("sha256").update(identity).digest("hex").slice(0, 20);
+    return { key: `live:${match.fixtureId}:red:${id}`, text: `Red card! ${event.player!.name} ${action} for ${event.team!.name} (${time}).\n\n${match.homeTeam} ${match.home}–${match.away} ${match.awayTeam} · ${match.competition ?? "Football"}` };
+  }).filter((report) => report.text.length <= 280);
+}
+export function matchStatistic(current: ApiFootballScore, rows: unknown[]): string | null {
+  type TeamStats = { team?: { name?: string }; statistics?: Array<{ type?: string; value?: unknown }> };
+  const teams = rows.filter((row): row is TeamStats => !!row && typeof row === "object");
+  const home = teams.find((row) => clubName(row.team?.name ?? "") === clubName(current.homeTeam));
+  const away = teams.find((row) => clubName(row.team?.name ?? "") === clubName(current.awayTeam));
+  const value = (team: TeamStats | undefined, name: string) => team?.statistics?.find((item) => item.type?.toLowerCase() === name)?.value;
+  const homeShots = value(home, "shots on goal"), awayShots = value(away, "shots on goal");
+  if (typeof homeShots === "number" && Number.isFinite(homeShots) && typeof awayShots === "number" && Number.isFinite(awayShots)) return `Shots on target: ${current.homeTeam} ${homeShots}–${awayShots} ${current.awayTeam}.`;
+  const homePossession = value(home, "ball possession"), awayPossession = value(away, "ball possession");
+  if (typeof homePossession === "string" && /^\d{1,3}%$/.test(homePossession) && typeof awayPossession === "string" && /^\d{1,3}%$/.test(awayPossession)) return `Possession: ${current.homeTeam} ${homePossession}, ${current.awayTeam} ${awayPossession}.`;
+  return null;
+}
+export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore, events: MatchEvent[] = [], statistics: unknown[] = []): { key: string; text: string } | null {
   if (!previousScore || !current.scoreAvailable || !previousScore.scoreAvailable || !isFeaturedMatch(current)) return null;
   const status = current.status.toUpperCase();
   const finished = current.finished && ["FT", "AET", "PEN"].includes(status);
@@ -64,21 +89,42 @@ export function scoreUpdate(previousScore: ApiFootballScore | undefined, current
   const suffix = finished ? "final" : halftime ? "halftime" : `${current.home}:${current.away}`;
   const score = `${current.homeTeam} ${current.home}–${current.away} ${current.awayTeam}`;
   const leader = current.home > current.away ? current.homeTeam : current.away > current.home ? current.awayTeam : null;
-  const result = leader ? `${leader} ${finished ? "take the win" : "lead"}.` : `The sides are level.`;
+  const result = finished && status === "PEN" ? "The tie was decided on penalties." : leader ? `${leader} ${finished ? "win" : "lead"}.` : `It's level.`;
   let headline = finished ? `Full-time: ${score}. ${result}` : halftime ? `Half-time: ${score}. ${result}` : `Goal! ${score}. ${result}`;
-  const goals = events.filter((event) => event.type?.toLowerCase() === "goal" && !/missed|disallow|cancel/i.test(event.detail ?? ""));
+  const goals = events.filter((event) => event.type?.toLowerCase() === "goal" && !/missed|disallow|cancel|shootout/i.test(`${event.detail ?? ""} ${event.comments ?? ""}`));
   const homeDelta = current.home - previousScore.home;
   const awayDelta = current.away - previousScore.away;
+  const singleGoal = homeDelta + awayDelta === 1;
+  const before = homeDelta === 1 ? previousScore.home - previousScore.away : previousScore.away - previousScore.home;
+  const after = homeDelta === 1 ? current.home - current.away : current.away - current.home;
+  const goalAction = previousScore.home + previousScore.away === 0 ? "opens the scoring" : before < 0 && after === 0 ? "levels it" : before < 0 && after > 0 ? "puts their side ahead" : before > 0 && after > before ? "extends the lead" : before < 0 && after < 0 ? "pulls one back" : "scores";
   if (!finished && !halftime && homeDelta + awayDelta === 1 && goals.length === current.home + current.away) {
     const last = goals.at(-1);
     const team = homeDelta === 1 ? current.homeTeam : current.awayTeam;
     const minute = last?.time?.elapsed;
     if (last?.player?.name && clubName(last.team?.name ?? "") === clubName(team) && !/own goal/i.test(last.detail ?? "") && minute != null && (current.elapsed == null || Math.abs(current.elapsed - minute) <= 5)) {
       const time = `${minute}${last.time?.extra ? `+${last.time.extra}` : ""}′`;
-      headline = `${last.player.name} scores for ${team} (${time})! ${score}. ${result}`;
+      const assist = last.assist?.name ? ` ${last.assist.name} provided the assist.` : "";
+      headline = `${last.player.name} ${goalAction} for ${team} (${time})! ${score}. ${result}${assist}`;
     }
   }
-  return { key: `live:${current.fixtureId}:${suffix}`, text: `${headline}\n\n${current.competition ?? "Football"}${!finished && !halftime && current.elapsed != null ? ` · ${current.elapsed}′` : ""}` };
+  if (!finished && !halftime && singleGoal && headline.startsWith("Goal!")) {
+    const team = homeDelta === 1 ? current.homeTeam : current.awayTeam;
+    const teamAction = previousScore.home + previousScore.away === 0 ? "open the scoring" : before < 0 && after === 0 ? "level the match" : before < 0 && after > 0 ? "go ahead" : before > 0 && after > before ? "extend their lead" : before < 0 && after < 0 ? "pull one back" : "score";
+    headline = `Goal! ${team} ${teamAction}. ${score}. ${result}`;
+  }
+  if ((finished || halftime) && goals.length === current.home + current.away) {
+    const scorers = goals.filter((event) => event.player?.name).map((event) => `${event.player!.name}${/own goal/i.test(event.detail ?? "") ? " (og)" : ""}${event.time?.elapsed != null ? ` ${event.time.elapsed}${event.time.extra ? `+${event.time.extra}` : ""}′` : ""}`);
+    if (scorers.length) {
+      const detail = `\nScorers: ${scorers.join(", ")}.`;
+      if (headline.length + detail.length < 190) headline += detail;
+    }
+  }
+  const stat = (finished || halftime) ? matchStatistic(current, statistics) : null;
+  if (stat && headline.length + stat.length < 190) headline += `\n${stat}`;
+  const prompt = finished ? "\n\nWho stood out for you?" : "";
+  const text = `${headline}\n\n${current.competition ?? "Football"}${!finished && !halftime && current.elapsed != null ? ` · ${current.elapsed}′` : ""}${prompt}`;
+  return { key: `live:${current.fixtureId}:${suffix}`, text: text.length <= 280 ? text : `${score}\n${current.competition ?? "Football"}` };
 }
 
 /** Opt-in only. Prime from the shared feed, then post score changes, never an old snapshot. */
@@ -86,7 +132,11 @@ export async function runLiveSocialUpdates(): Promise<void> {
   if (running || !isSocialAutoMode() || !isXConfigured() || isXTemporarilyPaused()) return;
   running = true;
   try {
-    const liveFeed = await fetchApiFootballLiveScores();
+    const today = new Date().toISOString().slice(0, 10);
+    const yesterday = new Date(Date.now() - 86400_000).toISOString().slice(0, 10);
+    const [currentSlate, yesterdaySlate] = await Promise.all([readEditorialSlate(today), readEditorialSlate(yesterday)]);
+    const selected = new Set([...(currentSlate?.fixtures ?? []), ...(yesterdaySlate?.fixtures ?? [])].map((match) => match.fixtureId));
+    const liveFeed = (await fetchApiFootballLiveScores()).filter((match) => !currentSlate || selected.has(match.fixtureId) || previous.has(match.fixtureId));
     const allLiveIds = new Set(liveFeed.map((match) => match.fixtureId));
     // Reserve slots for tracked matches temporarily absent from the live feed until their result is verified.
     const missingTracked = [...previous.values()].filter((match) => !allLiveIds.has(match.fixtureId) && !match.finished && match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) < 6 * 60 * 60 * 1000);
@@ -108,20 +158,24 @@ export async function runLiveSocialUpdates(): Promise<void> {
       if (!update) { previous.set(match.fixtureId, match); continue; }
       if (posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit) { previous.set(match.fixtureId, match); continue; }
       // Fetch events only for a detected update, and never hold up a post indefinitely.
-      const events = match.home + match.away > 0 ? await Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : [];
+      const [events, statistics] = await Promise.all([
+        match.home + match.away > 0 ? Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : Promise.resolve([]),
+        match.finished || match.status.toUpperCase() === "HT" ? Promise.race([fetchApiFootballFixtureStatistics(match.fixtureId).catch(() => []), new Promise<unknown[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : Promise.resolve([]),
+      ]);
       if (match.finished && match.home + match.away > 0 && graphicGoals(match, events).length !== match.home + match.away) {
         const started = finalEventWait.get(match.fixtureId) ?? Date.now();
         finalEventWait.set(match.fixtureId, started);
         // Give the provider one more poll to deliver the final goal events.
         if (Date.now() - started < 60_000) continue;
       }
-      update = scoreUpdate(prior, match, events) ?? update;
+      update = scoreUpdate(prior, match, events, statistics) ?? update;
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
-      const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text);
+      const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", update.key, update.text, dailyLimit);
       if (!claim) { previous.set(match.fixtureId, match); continue; }
       posted++;
       try {
-        const graphic = await renderMatchGraphic(match, "score", undefined, events).catch(() => undefined);
+        // Goals are quick text reports; final scores get a richer graphic.
+        const graphic = match.finished ? await renderMatchGraphic(match, "score", undefined, events).catch(() => undefined) : undefined;
         const tweetId = await postTweet(update.text, graphic);
         if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
         else console.error("[social] X post failed or could not be confirmed; manual review required", update.key);
@@ -129,13 +183,37 @@ export async function runLiveSocialUpdates(): Promise<void> {
       previous.set(match.fixtureId, match);
       finalEventWait.delete(match.fixtureId);
     }
+    // Key non-goal moments: check events for the selected matches every three minutes.
+    // The first observation establishes a baseline so old cards aren't reposted on startup.
+    for (const match of matches.filter((item) => LIVE.has(item.status.toUpperCase()) && item.scoreAvailable)) {
+      const state = cardWatch.get(match.fixtureId);
+      if (state && Date.now() - state.checkedAt < 3 * 60_000) continue;
+      const events = await Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => null), new Promise<null>((resolve) => setTimeout(() => resolve(null), 2500))]);
+      if (!events) continue;
+      const reports = redCardReports(match, events);
+      const seen = state?.seen ?? new Set<string>();
+      cardWatch.set(match.fixtureId, { seen, checkedAt: Date.now() });
+      for (const report of reports) {
+        const fresh = state && !seen.has(report.key);
+        seen.add(report.key);
+        if (!fresh || posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
+        const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", report.key, report.text, dailyLimit);
+        if (!claim) continue;
+        posted++;
+        try {
+          const id = await postTweet(report.text);
+          if (id) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", id, report.key);
+          else console.error("[social] Red-card post failed or outcome unknown:", report.key);
+        } catch { console.error("[social] Red-card post outcome unknown:", report.key); }
+      }
+    }
     // At most two previews per sweep; the date feed is already cached and is
     // refreshed at most every 30 minutes by this worker.
     if (Date.now() - lastPreviewCheck >= 30 * 60_000 && Number(daily?.count ?? 0) + posted < dailyLimit) {
       lastPreviewCheck = Date.now();
       const date = new Date().toISOString().slice(0, 10);
       const availableSlots = Math.max(0, 3 - matches.filter((match) => !match.finished).length - missingTracked.length);
-      const candidates = selectFeaturedMatches((await fetchApiFootballScoresByDate(date)).filter((match) => matchPreview(match)), new Set(), availableSlots);
+      const candidates = selectFeaturedMatches((await fetchApiFootballScoresByDate(date)).filter((match) => matchPreview(match) && (!currentSlate || selected.has(match.fixtureId))), new Set(), availableSlots);
       const upcoming: ApiFootballScore[] = [];
       for (const match of candidates) {
         if (!(await wasPosted(`live:${match.fixtureId}:preview`))) upcoming.push(match);
@@ -148,7 +226,7 @@ export async function runLiveSocialUpdates(): Promise<void> {
         const formations = lineup.status === "available" && lineup.teams.length === 2 && lineup.teams.every((team) => team.startingXI.length === 11 && team.formation) ? lineup.teams.map((team) => `${team.team} ${team.formation}`) : undefined;
         const update = matchPreview(match, Date.now(), { injuries: injuryReports.get(match.fixtureId), formations, reports });
         if (!update || previews >= 2 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
-        const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text);
+        const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", update.key, update.text, dailyLimit);
         if (!claim) continue;
         posted++; previews++;
         try {
@@ -160,6 +238,6 @@ export async function runLiveSocialUpdates(): Promise<void> {
         } catch { console.error("[social] X preview outcome unknown; manual review required", update.key); }
       }
     }
-    for (const [id, match] of previous) if (!liveIds.has(id) && (match.finished || (match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) >= 6 * 60 * 60 * 1000))) previous.delete(id);
+    for (const [id, match] of previous) if (!liveIds.has(id) && (match.finished || (match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) >= 6 * 60 * 60 * 1000))) { previous.delete(id); cardWatch.delete(id); finalEventWait.delete(id); }
   } finally { running = false; }
 }
