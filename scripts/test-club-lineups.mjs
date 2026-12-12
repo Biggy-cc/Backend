@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { extractClubLineups } from "../dist/social/club-lineups.js";
+import { extractClubLineups, corroboratedImageLineup } from "../dist/social/club-lineups.js";
 const now = Date.now();
 const match = { fixtureId: 12, homeTeam: "Manchester City", awayTeam: "Chelsea", kickoffAt: new Date(now + 3600000).toISOString() };
 const lines = Array.from({ length: 11 }, (_, i) => `${i + 1}. Player ${String.fromCharCode(65 + i)}`).join("\n");
@@ -10,4 +10,10 @@ assert.equal(extractClubLineups([match], [{ ...post, text: post.text.replace("Ch
 assert.equal(extractClubLineups([match], [post], [{ id: "1", username: "fake" }], now).length, 0);
 assert.equal(extractClubLineups([match], [{ ...post, text: `Predicted ${post.text}` }], users, now).length, 0);
 assert.equal(extractClubLineups([match], [{ ...post, text: post.text.split("\n").slice(0, -1).join("\n") }], users, now).length, 0);
+const verified = Array.from({ length: 11 }, (_, i) => `Firstname Surname${String.fromCharCode(65 + i)}`);
+const surnames = verified.map((name) => name.split(" ")[1]);
+assert.equal(corroboratedImageLineup(surnames, verified), true);
+assert.equal(corroboratedImageLineup([...surnames.slice(0, 10), "Wrong"], verified), false);
+assert.equal(corroboratedImageLineup(surnames.slice(0, 10), verified), false);
+assert.equal(corroboratedImageLineup([...surnames.slice(0, 10), surnames[0]], verified), false);
 console.log("Club lineup extraction checks passed");
