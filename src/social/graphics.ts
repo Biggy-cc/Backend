@@ -37,38 +37,36 @@ export function graphicGoals(match: ApiFootballScore, events: MatchEvent[]): Arr
 export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" | "preview", detail?: string, events: MatchEvent[] = []): Promise<Buffer> {
   const [home, away] = await Promise.all([logo(match.homeLogo), logo(match.awayLogo)]);
   const badge = (data: string | null, x: number, name: string) => data
-    ? `<image x="${x}" y="180" width="130" height="130" href="${data}" preserveAspectRatio="xMidYMid meet"/>`
-    : `<circle cx="${x + 65}" cy="245" r="58" fill="#1f3a30"/><text x="${x + 65}" y="263" text-anchor="middle" fill="#ffd700" font-size="48" font-weight="700">${escape(name.trim().slice(0, 1).toUpperCase())}</text>`;
+    ? `<image x="${x - 68}" y="325" width="136" height="136" href="${data}" preserveAspectRatio="xMidYMid meet"/>`
+    : `<circle cx="${x}" cy="393" r="58" fill="#1f3a30"/><text x="${x}" y="411" text-anchor="middle" fill="#ffd700" font-size="48" font-weight="700">${escape(name.trim().slice(0, 1).toUpperCase())}</text>`;
   const status = kind === "preview" ? "MATCH PREVIEW" : match.finished ? "FULL TIME" : match.status.toUpperCase() === "HT" ? "HALF TIME" : match.elapsed != null ? `LIVE · ${match.elapsed}′` : "LIVE";
   const middle = kind === "score" && match.scoreAvailable ? `${match.home}  –  ${match.away}` : "VS";
-  const caption = detail ? short(detail.replace(/\s+/g, " "), 95) : "";
+  const clean = (name: string) => name.normalize("NFKC").trim().toLowerCase();
   const goals = kind === "score" ? graphicGoals(match, events) : [];
-  const goalRows = Math.ceil(goals.length / 2);
-  const extraHeight = goals.length ? 48 + goalRows * 64 : 0;
-  const height = 610 + extraHeight + (caption ? 40 : 0);
-  const goalMarkup = goals.length ? `<text x="600" y="442" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" font-weight="700" letter-spacing="2" fill="#ffd700">GOALS &amp; ASSISTS</text>${goals.map((goal, index) => {
-    const x = index % 2 === 0 ? 340 : 860;
-    const y = 480 + Math.floor(index / 2) * 64;
-    const subline = [goal.team, goal.assist ? `Assist: ${goal.assist}` : null].filter(Boolean).join(" · ");
-    return `<text x="${x}" y="${y}" text-anchor="middle" font-family="Arial, sans-serif" font-size="21" font-weight="700" fill="#fff6df">${escape(short(goal.scorer, 34))}</text>${subline ? `<text x="${x}" y="${y + 23}" text-anchor="middle" font-family="Arial, sans-serif" font-size="16" fill="#a8bdb2">${escape(short(subline, 55))}</text>` : ""}`;
-  }).join("")}` : "";
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="${height}" viewBox="0 0 1200 ${height}">
-  <rect width="1200" height="${height}" fill="#071e18"/><rect x="22" y="22" width="1156" height="${height - 44}" rx="28" fill="#102a21" stroke="#345144" stroke-width="2"/>
-  <defs><clipPath id="card"><rect x="23" y="23" width="1154" height="${height - 46}" rx="27"/></clipPath></defs>
-  <g clip-path="url(#card)" fill="none" stroke="#83ad91" stroke-width="2" opacity=".12">
-    <path d="M600 50 V440 M-160 130 H140 V360 H-160 M1360 130 H1060 V360 H1360"/>
-    <circle cx="600" cy="245" r="145"/>
-  </g>
-  <image x="55" y="48" width="48" height="48" href="${BIGGY_MARK}"/><text x="110" y="85" font-family="Arial, sans-serif" font-size="28" font-weight="700" fill="#ffd700">BIGGY</text>
-  <text x="600" y="145" text-anchor="middle" font-family="Arial, sans-serif" font-size="22" font-weight="700" letter-spacing="3" fill="#ffd700">${escape(short(status, 30))}</text>
-  ${badge(home, 204, match.homeTeam)}${badge(away, 866, match.awayTeam)}
-  <text x="600" y="274" text-anchor="middle" font-family="Arial, sans-serif" font-size="82" font-weight="700" fill="#fff6df">${escape(middle)}</text>
-  <text x="269" y="370" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#fff6df">${escape(short(match.homeTeam, 22))}</text>
-  <text x="931" y="370" text-anchor="middle" font-family="Arial, sans-serif" font-size="27" font-weight="700" fill="#fff6df">${escape(short(match.awayTeam, 22))}</text>
-  ${goalMarkup}
-  <text x="600" y="${493 + extraHeight}" text-anchor="middle" font-family="Arial, sans-serif" font-size="23" fill="#eae2cf">${escape(short(match.competition ?? "Football", 60))}</text>
-  ${caption ? `<text x="600" y="${533 + extraHeight}" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" fill="#a8bdb2">${escape(caption)}</text>` : ""}<text x="600" y="${548 + extraHeight + (caption ? 40 : 0)}" text-anchor="middle" font-family="Arial, sans-serif" font-size="20" font-weight="700" letter-spacing="2" fill="#ffd700">ASKBIGGY.COM</text></svg>`;
-  return new Resvg(svg.replaceAll("Arial, sans-serif", "Inter"), { font: { fontFiles: [resolve(process.cwd(), "assets/fonts/Inter.ttf")], loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng();
+  const sideGoals = (team: string, opponent: string) => goals.filter((g) => {
+    if (!g.team) return false;
+    return /\(own goal\)/.test(g.scorer) ? clean(g.team) === clean(opponent) : clean(g.team) === clean(team);
+  });
+  const lines = (side: ReturnType<typeof graphicGoals>, x: number) => side.slice(0, 6).map((g, index) => {
+    const assist = g.assist ? ` · assist: ${g.assist}` : "";
+    return `<text x="${x}" y="${680 + index * 36}" text-anchor="middle" font-size="20" fill="#fff6df">${escape(short(g.scorer + assist, 42))}</text>`;
+  }).join("");
+  const caption = detail ? short(detail.replace(/\s+/g, " "), 95) : "";
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" font-family="Inter">
+  <defs><linearGradient id="pitch" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#173f30"/><stop offset="1" stop-color="#061813"/></linearGradient></defs>
+  <rect width="1200" height="1200" fill="url(#pitch)"/>
+  <g fill="none" stroke="#9abda7" stroke-width="2" opacity=".12"><circle cx="600" cy="1150" r="190"/><circle cx="600" cy="1150" r="85"/><path d="M410 1150 H790 M600 960 V1200"/></g>
+  <image x="55" y="46" width="54" height="54" href="${BIGGY_MARK}"/><text x="120" y="86" font-family="Archivo Narrow" font-size="38" font-weight="700" letter-spacing="-.77" fill="#ffd700">Biggy</text>
+  <text x="1145" y="80" text-anchor="end" font-size="17" font-weight="700" letter-spacing="2" fill="#c4d6c9">${escape(short(match.competition ?? "Football", 45).toUpperCase())}</text>
+  <text x="600" y="238" text-anchor="middle" font-family="Archivo Narrow" font-style="italic" font-size="56" font-weight="700" fill="#ffd700">${escape(status)}</text>
+  ${badge(home, 250, match.homeTeam)}${badge(away, 950, match.awayTeam)}
+  <text x="600" y="432" text-anchor="middle" font-family="Archivo Narrow" font-size="150" font-weight="700" fill="#fff6df">${escape(middle)}</text>
+  <text x="250" y="520" text-anchor="middle" font-size="26" font-weight="700" fill="#fff6df">${escape(short(match.homeTeam, 22))}</text>
+  <text x="950" y="520" text-anchor="middle" font-size="26" font-weight="700" fill="#fff6df">${escape(short(match.awayTeam, 22))}</text>
+  ${lines(sideGoals(match.homeTeam, match.awayTeam), 250)}${lines(sideGoals(match.awayTeam, match.homeTeam), 950)}
+  ${caption ? `<text x="600" y="880" text-anchor="middle" font-size="20" fill="#d5e0d6">${escape(caption)}</text>` : ""}
+  <text x="1145" y="1140" text-anchor="end" font-size="18" font-weight="700" letter-spacing="1" fill="#ffd700">ASKBIGGY.COM</text></svg>`;
+  return new Resvg(svg, { font: { fontFiles: [resolve(process.cwd(), "assets/fonts/Inter.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-Bold.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-BoldItalic.ttf")], loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng();
 }
 
 /** A single page of a competition results roundup; the caller splits long lists. */
