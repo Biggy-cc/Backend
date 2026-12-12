@@ -226,15 +226,20 @@ export async function runLiveSocialUpdates(): Promise<void> {
       lastLineupCheck = Date.now();
       for (const match of currentSlate.fixtures) {
         const kickoff = Date.parse(match.kickoffAt ?? "");
-        if (!Number.isFinite(kickoff) || Date.now() < kickoff - 90 * 60_000 || Date.now() > kickoff + 20 * 60_000 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
+        if (!Number.isFinite(kickoff) || Date.now() < kickoff - 90 * 60_000 || Date.now() > kickoff + 20 * 60_000) continue;
+        if (Number(daily?.count ?? 0) + posted >= dailyLimit) { console.warn(`[social] Lineup skipped: daily post limit ${dailyLimit}, fixture ${match.fixtureId}`); continue; }
         if (await wasPosted(`live:${match.fixtureId}:lineup:0`) && await wasPosted(`live:${match.fixtureId}:lineup:1`)) continue;
         const lineup = await fetchFixtureLineups(match.fixtureId, match.kickoffAt!);
+        console.log(`[social] Lineup check fixture=${match.fixtureId} teams=${match.homeTeam} v ${match.awayTeam} provider=${lineup.status} counts=${lineup.teams.map((team) => `${team.team}:${team.startingXI.length}`).join(",") || "none"}`);
         for (const report of lineupReports(match, lineup.teams)) {
+          if (await wasPosted(report.key)) continue;
+          let graphic: Buffer;
+          try { graphic = await renderLineupGraphic(match, report.team, report.players); }
+          catch (error) { console.error("[social] Lineup graphic render failed:", report.key, error instanceof Error ? error.message : "unknown error"); continue; }
           const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", report.key, report.text, dailyLimit);
           if (!claim) continue;
           posted++;
           try {
-            const graphic = await renderLineupGraphic(match, report.team, report.players);
             const id = await postTweet(report.text, graphic, { requireAllMedia: true });
             if (id) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", id, report.key);
             else console.error("[social] Lineup post failed or outcome unknown:", report.key);
