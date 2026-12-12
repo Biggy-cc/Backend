@@ -44,6 +44,18 @@ const goalEventWait = new Map<number, number>();
 const cardWatch = new Map<number, { checkedAt: number; seen: Set<string> }>();
 let running = false;
 let lastPreviewCheck = 0;
+let lastLineupCheck = 0;
+
+export function lineupReports(match: ApiFootballScore, teams: Array<{ team: string; startingXI: string[] }>, now = Date.now()): Array<{ key: string; text: string }> {
+  const kickoff = Date.parse(match.kickoffAt ?? "");
+  if (!Number.isFinite(kickoff) || now < kickoff - 90 * 60_000 || now > kickoff + 20 * 60_000) return [];
+  return [match.homeTeam, match.awayTeam].flatMap((name, index) => {
+    const team = teams.find((item) => clubName(item.team) === clubName(name));
+    if (!team || team.startingXI.length !== 11 || new Set(team.startingXI).size !== 11) return [];
+    const text = `Team news: ${name}'s starting XI against ${index ? match.homeTeam : match.awayTeam}:\n\n${team.startingXI.join(", ")}.`;
+    return text.length <= 280 ? [{ key: `live:${match.fixtureId}:lineup:${index}`, text }] : [];
+  });
+}
 
 /** Use a verified free photo only when both fixture and attribution fit. */
 export async function prepareSocialPhoto(match: ApiFootballScore, text: string): Promise<{ text: string; photo?: Buffer }> {
@@ -169,6 +181,26 @@ export async function runLiveSocialUpdates(): Promise<void> {
     let posted = 0;
     const daily = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM social_posts WHERE kind = ? AND created_at >= date('now')", "live_update");
     const dailyLimit = Math.min(50, Math.max(1, Number(process.env.X_DAILY_POST_LIMIT) || 20));
+    // Lineups are independent of previews and polled only for today's selected coverage.
+    if (currentSlate && Date.now() - lastLineupCheck >= 60_000) {
+      lastLineupCheck = Date.now();
+      for (const match of currentSlate.fixtures) {
+        const kickoff = Date.parse(match.kickoffAt ?? "");
+        if (!Number.isFinite(kickoff) || Date.now() < kickoff - 90 * 60_000 || Date.now() > kickoff + 20 * 60_000 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
+        if (await wasPosted(`live:${match.fixtureId}:lineup:0`) && await wasPosted(`live:${match.fixtureId}:lineup:1`)) continue;
+        const lineup = await fetchFixtureLineups(match.fixtureId, match.kickoffAt!);
+        for (const report of lineupReports(match, lineup.teams)) {
+          const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", report.key, report.text, dailyLimit);
+          if (!claim) continue;
+          posted++;
+          try {
+            const id = await postTweet(report.text);
+            if (id) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", id, report.key);
+            else console.error("[social] Lineup post failed or outcome unknown:", report.key);
+          } catch { console.error("[social] Lineup post outcome unknown:", report.key); }
+        }
+      }
+    }
     for (const match of matches) {
       const prior = previous.get(match.fixtureId);
       let update = scoreUpdate(prior, match);

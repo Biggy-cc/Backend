@@ -576,7 +576,7 @@ export async function fetchFixtureLineups(fixtureId: number, kickoffAt: string, 
   const checkedAt = new Date().toISOString();
   if (!options?.requestedByUser && Date.parse(kickoffAt) - Date.now() > 90 * 60_000) return { status: "too_early", checkedAt, teams: [] };
   const cached = lineupsCache.get(fixtureId);
-  if (cached && Date.now() - cached.savedAt < (cached.value.status === "available" ? 10 * 60_000 : 60_000)) return cached.value;
+  if (cached && Date.now() - cached.savedAt < (cached.value.status === "available" && cached.value.teams.length >= 2 && cached.value.teams.every((team) => team.startingXI.length === 11) ? 10 * 60_000 : 60_000)) return cached.value;
   const existing = lineupsPending.get(fixtureId);
   if (existing) return existing;
   const pending = (async (): Promise<FixtureLineups> => {
