@@ -1,0 +1,13 @@
+import assert from "node:assert/strict";
+import { extractClubLineups } from "../dist/social/club-lineups.js";
+const now = Date.now();
+const match = { fixtureId: 12, homeTeam: "Manchester City", awayTeam: "Chelsea", kickoffAt: new Date(now + 3600000).toISOString() };
+const lines = Array.from({ length: 11 }, (_, i) => `${i + 1}. Player ${String.fromCharCode(65 + i)}`).join("\n");
+const post = { id: "12345", author_id: "1", text: `Starting XI vs Chelsea\n${lines}`, created_at: new Date(now).toISOString() };
+const users = [{ id: "1", username: "ManCity" }];
+assert.equal(extractClubLineups([match], [post], users, now).length, 1);
+assert.equal(extractClubLineups([match], [{ ...post, text: post.text.replace("Chelsea", "Arsenal") }], users, now).length, 0);
+assert.equal(extractClubLineups([match], [post], [{ id: "1", username: "fake" }], now).length, 0);
+assert.equal(extractClubLineups([match], [{ ...post, text: `Predicted ${post.text}` }], users, now).length, 0);
+assert.equal(extractClubLineups([match], [{ ...post, text: post.text.split("\n").slice(0, -1).join("\n") }], users, now).length, 0);
+console.log("Club lineup extraction checks passed");

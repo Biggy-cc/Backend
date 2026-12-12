@@ -8,6 +8,7 @@ import { graphicGoals, renderMatchGraphic } from "./graphics.js";
 import { readEditorialSlate } from "./editorial-slate.js";
 import { createHash } from "node:crypto";
 import { findEditorialPhoto, discoverEditorialPhoto, fetchEditorialPhoto, photoCaption } from "./photo-library.js";
+import { fetchClubLineups } from "./club-lineups.js";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1", "fa cup", "copa del rey", "coppa italia", "dfb pokal", "coupe de france"]);
@@ -45,6 +46,7 @@ const cardWatch = new Map<number, { checkedAt: number; seen: Set<string> }>();
 let running = false;
 let lastPreviewCheck = 0;
 let lastLineupCheck = 0;
+let lastClubLineupCheck = 0;
 
 export function lineupReports(match: ApiFootballScore, teams: Array<{ team: string; startingXI: string[] }>, now = Date.now()): Array<{ key: string; text: string }> {
   const kickoff = Date.parse(match.kickoffAt ?? "");
@@ -181,6 +183,30 @@ export async function runLiveSocialUpdates(): Promise<void> {
     let posted = 0;
     const daily = await dbGet<{ count: number }>("SELECT COUNT(*) AS count FROM social_posts WHERE kind = ? AND created_at >= date('now')", "live_update");
     const dailyLimit = Math.min(50, Math.max(1, Number(process.env.X_DAILY_POST_LIMIT) || 20));
+    // One batched search at most every five minutes during selected matches' pre-kickoff window.
+    if (currentSlate && Date.now() - lastClubLineupCheck >= 5 * 60_000 && Number(daily?.count ?? 0) + posted < dailyLimit) {
+      lastClubLineupCheck = Date.now();
+      const eligible = currentSlate.fixtures.filter((match) => {
+        const kickoff = Date.parse(match.kickoffAt ?? "");
+        return Number.isFinite(kickoff) && Date.now() >= kickoff - 90 * 60_000 && Date.now() <= kickoff + 20 * 60_000;
+      });
+      for (const result of await fetchClubLineups(eligible)) {
+        const match = eligible.find((item) => item.fixtureId === result.fixtureId);
+        if (!match) continue;
+        const opponent = result.side ? match.homeTeam : match.awayTeam;
+        const text = `${result.team}'s starting XI against ${opponent}:\n\n${result.players.join(", ")}.\n\nClub announcement: ${result.url}`;
+        if (text.length > 280) continue;
+        const reportKey = `live:${result.fixtureId}:lineup:${result.side}`;
+        const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", reportKey, text, dailyLimit);
+        if (!claim) continue;
+        posted++;
+        try {
+          const id = await postTweet(text);
+          if (id) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", id, reportKey);
+          else console.error("[social] Club lineup post failed or outcome unknown:", reportKey);
+        } catch { console.error("[social] Club lineup post outcome unknown:", reportKey); }
+      }
+    }
     // Lineups are independent of previews and polled only for today's selected coverage.
     if (currentSlate && Date.now() - lastLineupCheck >= 60_000) {
       lastLineupCheck = Date.now();
