@@ -7,6 +7,7 @@ import { fetchResearchNews, type ResearchNews } from "../news/google.js";
 import { graphicGoals, renderMatchGraphic } from "./graphics.js";
 import { readEditorialSlate } from "./editorial-slate.js";
 import { createHash } from "node:crypto";
+import { findEditorialPhoto, fetchEditorialPhoto, photoCaption } from "./photo-library.js";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1", "fa cup", "copa del rey", "coppa italia", "dfb pokal", "coupe de france"]);
@@ -43,6 +44,17 @@ const goalEventWait = new Map<number, number>();
 const cardWatch = new Map<number, { checkedAt: number; seen: Set<string> }>();
 let running = false;
 let lastPreviewCheck = 0;
+
+/** Use a verified free photo only when both fixture and attribution fit. */
+export async function prepareSocialPhoto(match: ApiFootballScore, text: string): Promise<{ text: string; photo?: Buffer }> {
+  const asset = findEditorialPhoto(match);
+  if (!asset) return { text };
+  const caption = photoCaption(asset, match);
+  const withCredit = `${text}\n\n${caption}`;
+  if (withCredit.length > 280) return { text };
+  try { return { text: withCredit, photo: await fetchEditorialPhoto(asset) }; }
+  catch (error) { console.warn('[social] Photo unavailable; using crest graphic:', asset.id, error instanceof Error ? error.message : 'unknown error'); return { text }; }
+}
 
 export function matchPreview(match: ApiFootballScore, now = Date.now(), news?: { injuries?: FixtureInjuryReport; formations?: string[]; reports?: ResearchNews }): { key: string; text: string } | null {
   if (!isFeaturedMatch(match) || !["NS", "TBD"].includes(match.status.toUpperCase()) || !match.kickoffAt || match.status.toUpperCase() === "TBD") return null;
@@ -179,13 +191,15 @@ export async function runLiveSocialUpdates(): Promise<void> {
         if (Date.now() - started < 120_000) continue;
         if (update.text.length + 30 <= 280) update = { ...update, text: `${update.text}\nScorer awaiting confirmation.` };
       }
+      const prepared = match.finished ? await prepareSocialPhoto(match, update.text) : { text: update.text };
+      const graphic = match.finished ? await renderMatchGraphic(match, "score", undefined, events, prepared.photo).catch(() => undefined) : undefined;
+      update = { ...update, text: graphic ? prepared.text : update.text };
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
       const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", update.key, update.text, dailyLimit);
       if (!claim) { previous.set(match.fixtureId, match); continue; }
       posted++;
       try {
         // Goals are quick text reports; final scores get a richer graphic.
-        const graphic = match.finished ? await renderMatchGraphic(match, "score", undefined, events).catch(() => undefined) : undefined;
         const tweetId = await postTweet(update.text, graphic);
         if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
         else console.error("[social] X post failed or could not be confirmed; manual review required", update.key);
@@ -235,14 +249,16 @@ export async function runLiveSocialUpdates(): Promise<void> {
       for (const match of upcoming) {
         const [lineup, reports] = await Promise.all([fetchFixtureLineups(match.fixtureId, match.kickoffAt!), fetchResearchNews(match.homeTeam, match.awayTeam)]);
         const formations = lineup.status === "available" && lineup.teams.length === 2 && lineup.teams.every((team) => team.startingXI.length === 11 && team.formation) ? lineup.teams.map((team) => `${team.team} ${team.formation}`) : undefined;
-        const update = matchPreview(match, Date.now(), { injuries: injuryReports.get(match.fixtureId), formations, reports });
+        let update = matchPreview(match, Date.now(), { injuries: injuryReports.get(match.fixtureId), formations, reports });
         if (!update || previews >= 2 || Number(daily?.count ?? 0) + posted >= dailyLimit) continue;
+        const prepared = await prepareSocialPhoto(match, update.text);
+        const graphicDetail = injuryReports.get(match.fixtureId)?.reports.find((item) => item.player && item.team && item.reason && item.reason !== "Not specified");
+        const graphic = await renderMatchGraphic(match, "preview", graphicDetail ? `${graphicDetail.player} (${graphicDetail.team}): ${graphicDetail.reason}` : undefined, [], prepared.photo).catch(() => undefined);
+        update = { ...update, text: graphic ? prepared.text : update.text };
         const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", update.key, update.text, dailyLimit);
         if (!claim) continue;
         posted++; previews++;
         try {
-          const graphicDetail = injuryReports.get(match.fixtureId)?.reports.find((item) => item.player && item.team && item.reason && item.reason !== "Not specified");
-          const graphic = await renderMatchGraphic(match, "preview", graphicDetail ? `${graphicDetail.player} (${graphicDetail.team}): ${graphicDetail.reason}` : undefined).catch(() => undefined);
           const tweetId = await postTweet(update.text, graphic);
           if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
           else console.error("[social] X preview failed or could not be confirmed; manual review required", update.key);
