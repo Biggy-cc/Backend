@@ -39,6 +39,7 @@ export function selectFeaturedMatches(matches: ApiFootballScore[], retained: Set
 }
 const previous = new Map<number, ApiFootballScore>();
 const finalEventWait = new Map<number, number>();
+const goalEventWait = new Map<number, number>();
 const cardWatch = new Map<number, { checkedAt: number; seen: Set<string> }>();
 let running = false;
 let lastPreviewCheck = 0;
@@ -159,7 +160,7 @@ export async function runLiveSocialUpdates(): Promise<void> {
       if (posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit) { previous.set(match.fixtureId, match); continue; }
       // Fetch events only for a detected update, and never hold up a post indefinitely.
       const [events, statistics] = await Promise.all([
-        match.home + match.away > 0 ? Promise.race([fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : Promise.resolve([]),
+        match.home + match.away > 0 ? Promise.race([fetchApiFootballFixtureEvents(match.fixtureId, 15_000).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 5000))]) : Promise.resolve([]),
         match.finished || match.status.toUpperCase() === "HT" ? Promise.race([fetchApiFootballFixtureStatistics(match.fixtureId).catch(() => []), new Promise<unknown[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : Promise.resolve([]),
       ]);
       if (match.finished && match.home + match.away > 0 && graphicGoals(match, events).length !== match.home + match.away) {
@@ -169,6 +170,15 @@ export async function runLiveSocialUpdates(): Promise<void> {
         if (Date.now() - started < 60_000) continue;
       }
       update = scoreUpdate(prior, match, events, statistics) ?? update;
+      const newGoal = !match.finished && match.status.toUpperCase() !== "HT" && match.home + match.away > prior!.home + prior!.away;
+      const verifiedGoals = newGoal ? graphicGoals(match, events) : [];
+      if (newGoal && (verifiedGoals.length !== match.home + match.away || verifiedGoals.some((goal) => goal.scorer.startsWith("Scorer not supplied")))) {
+        const started = goalEventWait.get(match.fixtureId) ?? Date.now();
+        goalEventWait.set(match.fixtureId, started);
+        // The score feed often leads the event feed. Try again on the next poll.
+        if (Date.now() - started < 120_000) continue;
+        if (update.text.length + 30 <= 280) update = { ...update, text: `${update.text}\nScorer awaiting confirmation.` };
+      }
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
       const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", update.key, update.text, dailyLimit);
       if (!claim) { previous.set(match.fixtureId, match); continue; }
@@ -182,6 +192,7 @@ export async function runLiveSocialUpdates(): Promise<void> {
       } catch { console.error("[social] X post outcome unknown; manual review required", update.key); }
       previous.set(match.fixtureId, match);
       finalEventWait.delete(match.fixtureId);
+      goalEventWait.delete(match.fixtureId);
     }
     // Key non-goal moments: check events for the selected matches every three minutes.
     // The first observation establishes a baseline so old cards aren't reposted on startup.

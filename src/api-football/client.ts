@@ -1177,9 +1177,9 @@ export async function fetchApiFootballFixtureStatistics(fixtureId: number): Prom
 }
 
 /** Match events are requested only when needed and shared between concurrent users. */
-export async function fetchApiFootballFixtureEvents(fixtureId: number): Promise<ApiFixtureEvent[]> {
+export async function fetchApiFootballFixtureEvents(fixtureId: number, maxAgeMs = 60_000): Promise<ApiFixtureEvent[]> {
   const cached = fixtureEventsCache.get(fixtureId);
-  if (cached && Date.now() - cached.savedAt < 60_000) return cached.events;
+  if (cached && Date.now() - cached.savedAt < maxAgeMs) return cached.events;
   const pending = fixtureEventsInFlight.get(fixtureId);
   if (pending) return pending;
   const request = apiGet<ApiFixtureEvent[]>("/fixtures/events", { fixture: fixtureId })
