@@ -24,7 +24,7 @@ export function formatDailySlate(slate: Slate): string {
     const time = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(new Date(match.kickoffAt!));
     return `${time} · ${match.homeTeam} v ${match.awayTeam}`;
   });
-  return `Today's matches with Biggy ⚽\n\n${lines.join("\n")}\n\nTimes UTC. Which one are you watching?`;
+  return `Today's live match coverage with Biggy ⚽\n\n${lines.join("\n")}\n\nWe'll bring you the goals, big moments and full-time reports as they happen. Who are you backing?\n\nKick-offs: UTC.`;
 }
 
 /** Rank across the day while keeping at most three planned fixtures in any 150-minute window. */
