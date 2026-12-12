@@ -1,10 +1,10 @@
 import { fetchApiFootballLiveScores, fetchApiFootballScoresByDate, fetchApiFootballFixtureEvents, fetchApiFootballFixtureStatistics, fetchFixtureInjuries, fetchFixtureLineups, type ApiFootballScore, type FixtureInjuryReport } from "../api-football/client.js";
 import { dbGet, dbRun } from "../db/client.js";
 import { isSocialAutoMode } from "./notify.js";
-import { isXConfigured, isXTemporarilyPaused, postTweet } from "./x-client.js";
+import { isXConfigured, isXTemporarilyPaused, postTweet, XMediaUploadError } from "./x-client.js";
 import { wasPosted } from "./store.js";
 import { fetchResearchNews, type ResearchNews } from "../news/google.js";
-import { graphicGoals, renderMatchGraphic } from "./graphics.js";
+import { graphicGoals, renderMatchGraphic, renderLineupGraphic } from "./graphics.js";
 import { readEditorialSlate } from "./editorial-slate.js";
 import { createHash } from "node:crypto";
 import { findEditorialPhoto, discoverEditorialPhoto, fetchEditorialPhoto, photoCaption } from "./photo-library.js";
@@ -48,14 +48,14 @@ let lastPreviewCheck = 0;
 let lastLineupCheck = 0;
 let lastClubLineupCheck = 0;
 
-export function lineupReports(match: ApiFootballScore, teams: Array<{ team: string; startingXI: string[] }>, now = Date.now()): Array<{ key: string; text: string }> {
+export function lineupReports(match: ApiFootballScore, teams: Array<{ team: string; startingXI: string[] }>, now = Date.now()): Array<{ key: string; text: string; team: string; players: string[] }> {
   const kickoff = Date.parse(match.kickoffAt ?? "");
   if (!Number.isFinite(kickoff) || now < kickoff - 90 * 60_000 || now > kickoff + 20 * 60_000) return [];
   return [match.homeTeam, match.awayTeam].flatMap((name, index) => {
     const team = teams.find((item) => clubName(item.team) === clubName(name));
     if (!team || team.startingXI.length !== 11 || new Set(team.startingXI).size !== 11) return [];
     const text = `Team news: ${name}'s starting XI against ${index ? match.homeTeam : match.awayTeam}:\n\n${team.startingXI.join(", ")}.`;
-    return text.length <= 280 ? [{ key: `live:${match.fixtureId}:lineup:${index}`, text }] : [];
+    return text.length <= 280 ? [{ key: `live:${match.fixtureId}:lineup:${index}`, text, team: name, players: team.startingXI }] : [];
   });
 }
 
@@ -214,10 +214,11 @@ export async function runLiveSocialUpdates(): Promise<void> {
         if (!claim) continue;
         posted++;
         try {
-          const id = await postTweet(text);
+          const graphic = await renderLineupGraphic(match, result.team, result.players);
+          const id = await postTweet(text, graphic, { requireAllMedia: true });
           if (id) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", id, reportKey);
           else console.error("[social] Club lineup post failed or outcome unknown:", reportKey);
-        } catch { console.error("[social] Club lineup post outcome unknown:", reportKey); }
+        } catch (error) { if (error instanceof XMediaUploadError) await dbRun("DELETE FROM social_posts WHERE dedup_key = ? AND tweet_id IS NULL", reportKey); console.error("[social] Club lineup graphic or post failed:", reportKey); }
       }
     }
     // Lineups are independent of previews and polled only for today's selected coverage.
@@ -233,10 +234,11 @@ export async function runLiveSocialUpdates(): Promise<void> {
           if (!claim) continue;
           posted++;
           try {
-            const id = await postTweet(report.text);
+            const graphic = await renderLineupGraphic(match, report.team, report.players);
+            const id = await postTweet(report.text, graphic, { requireAllMedia: true });
             if (id) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", id, report.key);
             else console.error("[social] Lineup post failed or outcome unknown:", report.key);
-          } catch { console.error("[social] Lineup post outcome unknown:", report.key); }
+          } catch (error) { if (error instanceof XMediaUploadError) await dbRun("DELETE FROM social_posts WHERE dedup_key = ? AND tweet_id IS NULL", report.key); console.error("[social] Lineup graphic or post failed:", report.key); }
         }
       }
     }

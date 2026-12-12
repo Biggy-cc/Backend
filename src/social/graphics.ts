@@ -21,6 +21,15 @@ async function logo(url?: string): Promise<string | null> {
 }
 
 type MatchEvent = Awaited<ReturnType<typeof fetchApiFootballFixtureEvents>>[number];
+/** A team sheet using the same green, cream and Archivo Narrow system as Biggy. */
+export async function renderLineupGraphic(match: ApiFootballScore, team: string, players: string[]): Promise<Buffer> {
+  if (players.length !== 11) throw new Error("A lineup graphic requires eleven players");
+  const [home, away] = await Promise.all([logo(match.homeLogo), logo(match.awayLogo)]);
+  const badge = (data: string | null, x: number) => data ? `<image href="${data}" x="${x}" y="82" width="85" height="85" preserveAspectRatio="xMidYMid meet"/>` : "";
+  const rows = players.map((name, i) => `<text x="92" y="${390 + i * 64}" font-family="Archivo Narrow" font-weight="700" font-size="49" fill="#092b20">${escape(short(name.toUpperCase(), 30))}</text>`).join("");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="1200" viewBox="0 0 1200 1200" font-family="Inter"><rect width="1200" height="1200" fill="#f7f2e3"/><g fill="none" stroke="#174e38" opacity=".1" stroke-width="2"><circle cx="1100" cy="1010" r="310"/><circle cx="1100" cy="1010" r="145"/><path d="M790 1010h410 M1100 700v500"/></g><rect width="1200" height="236" fill="#0a2b20"/><image href="${BIGGY_MARK}" x="66" y="58" width="58" height="58"/><text x="137" y="100" font-family="Archivo Narrow" font-weight="700" font-size="40" fill="#ffd700">Biggy</text><text x="68" y="188" font-family="Archivo Narrow" font-style="italic" font-weight="700" font-size="64" fill="#ffd700">STARTING XI</text>${badge(home, 966)}${badge(away, 1085)}<text x="92" y="298" font-size="18" font-weight="700" letter-spacing="2" fill="#416455">${escape(short((match.competition ?? "FOOTBALL").toUpperCase(), 48))}</text><text x="92" y="341" font-family="Archivo Narrow" font-weight="700" font-size="32" fill="#315745">${escape(short(team.toUpperCase(), 35))}</text>${rows}<text x="1135" y="1140" text-anchor="end" font-size="17" font-weight="700" letter-spacing="1" fill="#315745">ASKBIGGY.COM</text></svg>`;
+  return new Resvg(svg, { font: { fontFiles: [resolve(process.cwd(), "assets/fonts/Inter.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-Bold.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-BoldItalic.ttf")], loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng();
+}
 export function graphicGoals(match: ApiFootballScore, events: MatchEvent[]): Array<{ scorer: string; team?: string; assist?: string }> {
   if (!match.scoreAvailable) return [];
   const goals = events.filter((event) => event.type?.toLowerCase() === "goal" && !/missed|disallow|cancel|shootout/i.test(`${event.detail ?? ""} ${event.comments ?? ""}`));
