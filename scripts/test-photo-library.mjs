@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { editorialPhotos, findEditorialPhoto, fetchEditorialPhoto, photoCaption } from '../dist/social/photo-library.js';
+import { editorialPhotos, findEditorialPhoto, discoverEditorialPhoto, fetchEditorialPhoto, photoCaption } from '../dist/social/photo-library.js';
 import { prepareSocialPhoto } from '../dist/social/live-updates.js';
 const match={homeTeam:'Fulham',awayTeam:'Liverpool',kickoffAt:'2026-01-04T15:00:00Z'};
 const photo=editorialPhotos[0];
@@ -22,3 +22,21 @@ assert.ok(Buffer.isBuffer(result.photo));
 await prepareSocialPhoto(match,'Update');
 assert.equal(requests,2,'valid photo should be cached');
 console.log('Photo selection, attribution, fallback and cache checks passed');
+
+const wikiPage = (home, away, license='CC0') => ({ pageid: 55, index: 1, title: `File:${home} vs ${away}.jpg`, imageinfo: [{url:'https://upload.wikimedia.org/wikipedia/commons/a/a0/example.jpg',descriptionurl:'https://commons.wikimedia.org/wiki/File:Example.jpg',width:1600,height:1000,size:10000,mime:'image/jpeg',extmetadata:{LicenseShortName:{value:license},Restrictions:{value:''},ImageDescription:{value:`The match between ${home} and ${away}.`},Artist:{value:'Example Photographer'},DateTimeOriginal:{value:'2022-10-10'}}}] });
+let wikiCalls=0;
+globalThis.fetch=async (url)=>{wikiCalls++; const u=String(url); if (u.includes('/w/api.php')) return new Response(JSON.stringify({query:{pages:{55:wikiPage('Everton','Chelsea')}}}),{status:200}); return new Response(Uint8Array.from([255,216,255,1,2]),{status:200,headers:{'content-type':'image/jpeg'}});};
+const live={homeTeam:'Everton',awayTeam:'Chelsea',kickoffAt:'2026-12-12T15:00:00Z'};
+const found=await discoverEditorialPhoto(live);
+assert.ok(found && found.discovered);
+assert.match(photoCaption(found,live), /^Archive photo.*Example Photographer/);
+const published=await prepareSocialPhoto(live,'Match preview');
+assert.ok(published.photo);
+assert.match(published.text,/Archive photo.*Example Photographer/);
+assert.equal(wikiCalls,2, 'successful discovery and image are cached');
+globalThis.fetch=async()=>new Response(JSON.stringify({query:{pages:{55:wikiPage('Brighton','Chelsea','CC BY-NC 4.0')}}}),{status:200});
+const bad={...live,homeTeam:'Brighton'};
+assert.equal(await discoverEditorialPhoto(bad),undefined,'noncommercial licence rejected');
+globalThis.fetch=async()=>new Response(JSON.stringify({query:{pages:{55:wikiPage('Brighton','Arsenal')}}}),{status:200});
+assert.equal(await discoverEditorialPhoto({...live,homeTeam:'Brighton',awayTeam:'Liverpool'}),undefined,'unrelated fixture rejected');
+console.log('Wikimedia discovery and filtering checks passed');

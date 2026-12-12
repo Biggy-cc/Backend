@@ -7,7 +7,7 @@ import { fetchResearchNews, type ResearchNews } from "../news/google.js";
 import { graphicGoals, renderMatchGraphic } from "./graphics.js";
 import { readEditorialSlate } from "./editorial-slate.js";
 import { createHash } from "node:crypto";
-import { findEditorialPhoto, fetchEditorialPhoto, photoCaption } from "./photo-library.js";
+import { findEditorialPhoto, discoverEditorialPhoto, fetchEditorialPhoto, photoCaption } from "./photo-library.js";
 
 // Small, deliberately explicit launch list. An empty feed is never a score.
 const FEATURED = new Set(["champions league", "europa league", "europa conference league", "premier league", "la liga", "serie a", "bundesliga", "ligue 1", "fa cup", "copa del rey", "coppa italia", "dfb pokal", "coupe de france"]);
@@ -47,7 +47,11 @@ let lastPreviewCheck = 0;
 
 /** Use a verified free photo only when both fixture and attribution fit. */
 export async function prepareSocialPhoto(match: ApiFootballScore, text: string): Promise<{ text: string; photo?: Buffer }> {
-  const asset = findEditorialPhoto(match);
+  let asset = findEditorialPhoto(match);
+  if (!asset) {
+    try { asset = await discoverEditorialPhoto(match); }
+    catch (error) { console.warn('[social] Wikimedia search unavailable:', error instanceof Error ? error.message : 'unknown error'); return { text }; }
+  }
   if (!asset) return { text };
   const caption = photoCaption(asset, match);
   const withCredit = `${text}\n\n${caption}`;
