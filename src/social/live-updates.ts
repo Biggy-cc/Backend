@@ -190,7 +190,20 @@ export async function runLiveSocialUpdates(): Promise<void> {
         const kickoff = Date.parse(match.kickoffAt ?? "");
         return Number.isFinite(kickoff) && Date.now() >= kickoff - 90 * 60_000 && Date.now() <= kickoff + 20 * 60_000;
       });
-      for (const result of await fetchClubLineups(eligible)) {
+      const clubFeed = await fetchClubLineups(eligible);
+      for (const result of clubFeed.announcements) {
+        const match = eligible.find((item) => item.fixtureId === result.fixtureId);
+        if (!match || await wasPosted(`live:${result.fixtureId}:lineup:${result.side}`)) continue;
+        const opponent = result.side ? match.homeTeam : match.awayTeam;
+        const text = `${result.team} have announced their starting lineup against ${opponent}.\n\nSee the club's team sheet: ${result.url}`;
+        const reportKey = `live:${result.fixtureId}:lineup-announcement:${result.side}`;
+        const claim = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) SELECT ?, ?, ?, NULL, datetime('now') WHERE (SELECT COUNT(*) FROM social_posts WHERE kind = 'live_update' AND created_at >= date('now')) < ? RETURNING dedup_key", "live_update", reportKey, text, dailyLimit);
+        if (!claim) continue;
+        posted++;
+        try { const id = await postTweet(text); if (id) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", id, reportKey); else console.error("[social] Club announcement post outcome unknown:", reportKey); }
+        catch { console.error("[social] Club announcement post outcome unknown:", reportKey); }
+      }
+      for (const result of clubFeed.lineups) {
         const match = eligible.find((item) => item.fixtureId === result.fixtureId);
         if (!match) continue;
         const opponent = result.side ? match.homeTeam : match.awayTeam;

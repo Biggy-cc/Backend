@@ -14,6 +14,22 @@ type Post = { id: string; author_id: string; text: string; created_at: string; a
 type User = { id: string; username: string };
 type Media = { media_key: string; type: string; url?: string };
 export type ClubLineup = { fixtureId: number; side: number; team: string; players: string[]; url: string };
+export type ClubAnnouncement = { fixtureId: number; side: number; team: string; url: string };
+
+export function extractClubAnnouncements(matches: ApiFootballScore[], posts: Post[], users: User[], mediaItems: Media[], now = Date.now()): ClubAnnouncement[] {
+  const authors = new Map(users.map((u) => [u.id, u.username.toLowerCase()]));
+  const photos = new Set(mediaItems.filter((m) => m.type === "photo" && m.url).map((m) => m.media_key));
+  return posts.flatMap((post) => {
+    const time = Date.parse(post.created_at);
+    if (!/^\d+$/.test(post.id) || !Number.isFinite(time) || time > now + 60_000 || now - time > 3 * 60 * 60_000 || !/\b(?:starting\s*(?:xi|11|eleven)|line[ -]?up)\b/i.test(post.text) || /\b(?:predicted|prediction|probable|throwback|last time|yesterday|women|u18|u21)\b/i.test(post.text) || !(post.attachments?.media_keys ?? []).some((id) => photos.has(id))) return [];
+    const candidates = matches.flatMap((match) => [match.homeTeam, match.awayTeam].flatMap((team, side) => {
+      const handle = ACCOUNTS[key(team)], kickoff = Date.parse(match.kickoffAt ?? "");
+      if (!handle || authors.get(post.author_id) !== handle.toLowerCase() || !Number.isFinite(kickoff) || time < kickoff - 90 * 60_000 || time > kickoff + 20 * 60_000) return [];
+      return [{ fixtureId: match.fixtureId, side, team, url: `https://x.com/${handle}/status/${post.id}` }];
+    }));
+    return candidates.length === 1 ? candidates : [];
+  });
+}
 const inspectedImages = new Set<string>();
 
 /** Image extraction is a candidate only; it must agree with the structured football feed before publication. */
@@ -77,11 +93,12 @@ export function extractClubLineups(matches: ApiFootballScore[], posts: Post[], u
   });
 }
 
-export async function fetchClubLineups(matches: ApiFootballScore[]): Promise<ClubLineup[]> {
-  if (!matches.length || Date.now() < pausedUntil) return [];
+export async function fetchClubLineups(matches: ApiFootballScore[]): Promise<{lineups: ClubLineup[]; announcements: ClubAnnouncement[]}> {
+  const empty = { lineups: [], announcements: [] };
+  if (!matches.length || Date.now() < pausedUntil) return empty;
   const handles = [...new Set(matches.flatMap((m) => [ACCOUNTS[key(m.homeTeam)], ACCOUNTS[key(m.awayTeam)]]).filter(Boolean))];
   const apiKey = process.env.X_API_KEY?.trim(), secret = process.env.X_API_SECRET?.trim();
-  if (!handles.length || !apiKey || !secret) return [];
+  if (!handles.length || !apiKey || !secret) return empty;
   try {
     if (!token) {
       const response = await fetch("https://api.x.com/oauth2/token", { method: "POST", headers: { Authorization: `Basic ${Buffer.from(`${encodeURIComponent(apiKey)}:${encodeURIComponent(secret)}`).toString("base64")}`, "Content-Type": "application/x-www-form-urlencoded;charset=UTF-8" }, body: "grant_type=client_credentials", signal: AbortSignal.timeout(8000) });
@@ -100,6 +117,9 @@ export async function fetchClubLineups(matches: ApiFootballScore[]): Promise<Clu
     const data = await response.json() as { data?: Post[]; includes?: { users?: User[]; media?: Media[] } };
     const posts = data.data ?? [], users = data.includes?.users ?? [];
     const results = extractClubLineups(matches, posts, users);
+    const announcements = extractClubAnnouncements(matches, posts, users, data.includes?.media ?? []);
+    // Share the original club announcement immediately; do not wait for OCR or the data feed.
+    if (announcements.length) return { lineups: results, announcements };
     const authors = new Map(users.map((u) => [u.id, u.username.toLowerCase()]));
     const media = new Map((data.includes?.media ?? []).map((item) => [item.media_key, item]));
     for (const post of posts) {
@@ -124,10 +144,10 @@ export async function fetchClubLineups(matches: ApiFootballScore[]): Promise<Clu
         } catch { console.warn("[social] Club lineup image reading failed:", post.id); }
       }
     }
-    return results;
+    return { lineups: results, announcements };
   } catch (error) {
     pausedUntil = Date.now() + 60 * 60_000;
     console.warn("[social] X lineup search unavailable; using football provider:", error instanceof Error ? error.message : "unknown error");
-    return [];
+    return empty;
   }
 }
