@@ -1,0 +1,7 @@
+# Chat quality signals
+
+The chat assistant records aggregate, daily counts of likely unanswered or incomplete answers and service errors across web and Telegram. It does not store the original question, answer, identity, account ID, IP address or conversation. This follows the current privacy policy; the aggregates cannot reconstruct individual questions or conversations.
+
+The scheduler writes a rolling seven-day aggregate report to service logs daily at 08:15 UTC. After building, run `node scripts/quality-report.mjs 7` with the production database configured for an on-demand report with suggested checks. The optional argument is the number of days (1–90, default 7). The report is read-only and requires existing database credentials; it is not exposed as a public endpoint or sent as a notification.
+
+These are heuristic signals, not proof of failure. They miss incorrect answers stated confidently, can flag valid explanations when a provider lacks data, and categorize short follow-ups only from the latest message. They cannot establish whether a capability exists or whether a source or implementation failed. Review high-count categories against provider coverage and reproduce with synthetic questions before changing code. Add representative cases to the existing test suite, validate the fix, and review it before deployment. Never automatically apply code or change production based on an aggregate alone.

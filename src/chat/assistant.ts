@@ -444,7 +444,7 @@ async function runTool(name: string, rawArguments: string | undefined, selectedF
 
 export type BiggyChatMessage = { role: "user" | "assistant"; content: string };
 
-export async function askBiggy(
+async function askBiggyInternal(
   message: string,
   history: BiggyChatMessage[] = [],
   timezone = "UTC",
@@ -695,4 +695,17 @@ export async function askBiggy(
   }
   if (requiresParlayApproval) return { answer: "I couldn’t verify current prices for a complete researched parlay. Please try again or ask for different matches.", model };
   throw new Error("Biggy used too many tool rounds");
+}
+
+/** Best-effort aggregate quality signals never delay or break a chat response. */
+export async function askBiggy(...args: Parameters<typeof askBiggyInternal>): ReturnType<typeof askBiggyInternal> {
+  const { recordQuality } = await import("./quality.js");
+  try {
+    const result = await askBiggyInternal(...args);
+    void recordQuality(args[0], result.answer).catch(() => console.warn("[quality] Could not record aggregate"));
+    return result;
+  } catch (error) {
+    void recordQuality(args[0], undefined, true).catch(() => console.warn("[quality] Could not record aggregate"));
+    throw error;
+  }
 }

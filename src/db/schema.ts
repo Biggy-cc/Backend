@@ -1,5 +1,13 @@
 /** Full Biggy schema — used for fresh D1 databases and SQLite base tables. */
 export const BASE_SCHEMA = `
+CREATE TABLE IF NOT EXISTS chat_quality_daily (
+  day TEXT NOT NULL,
+  intent TEXT NOT NULL,
+  reason TEXT NOT NULL,
+  count INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (day, intent, reason)
+);
+
 CREATE TABLE IF NOT EXISTS users (
   telegram_id INTEGER PRIMARY KEY,
   username TEXT,

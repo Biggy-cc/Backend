@@ -10,8 +10,12 @@ import { postNewWins } from "../social/posts.js";
 import { runLiveSocialUpdates, selectFeaturedMatches } from "../social/live-updates.js";
 import { runResultsRoundups } from "../social/results-roundup.js";
 import { runDailySlate } from "../social/editorial-slate.js";
+import { qualityReport } from "../chat/quality.js";
 
 export function startScheduler() {
+  cron.schedule("15 8 * * *", () => {
+    void qualityReport(7).then((issues) => console.log("[quality-report] last_7_days", JSON.stringify(issues))).catch(() => console.warn("[quality-report] Could not load aggregates"));
+  }, { timezone: "UTC" });
   const dailySchedule = process.env.DAILY_CRON ?? "0 8 * * *";
   const freeApiFootball =
     getFootballDataProvider() === "api-football" && isApiFootballFreeQuotaMode();
