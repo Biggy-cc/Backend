@@ -44,9 +44,9 @@ assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ ty
 assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 2 } }]).text, /A\. Player/);
 assert.equal(scoreUpdate(match, { ...match, home: 1, scoreAvailable: false }), null);
 const corrected = scoreUpdate({ ...match, home: 1 }, match);
-assert.match(corrected.text, /The score has been updated\.\n\nArsenal 0–0 Chelsea/);
+assert.match(corrected.text, /Score update: Arsenal 0–0 Chelsea/);
 assert.doesNotMatch(corrected.text, /VAR|Goal!/);
-assert.match(scoreUpdate({ ...match, home: 1 }, match, [{ type: "Var", detail: "Goal cancelled", time: { elapsed: 11 } }]).text, /VAR review/);
+assert.match(scoreUpdate({ ...match, home: 1 }, match, [{ type: "Var", detail: "Goal cancelled", time: { elapsed: 11 } }]).text, /VAR update: A goal has been ruled out\. The score stays Arsenal 0–0 Chelsea/);
 assert.doesNotMatch(scoreUpdate({ ...match, home: 1 }, match, [{ type: "Var", detail: "Goal cancelled", time: { elapsed: 11 } }]).text, /incorrect|final score/i);
 assert.doesNotMatch(scoreUpdate({ ...match, home: 1 }, match, [{ type: "Var", detail: "Goal cancelled", time: { elapsed: 1 } }]).text, /VAR/);
 assert.notEqual(corrected.key, goal.key);

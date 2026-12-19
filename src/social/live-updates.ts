@@ -119,8 +119,9 @@ export function scoreUpdate(previousScore: ApiFootballScore | undefined, current
   if (corrected) {
     const score = `${current.homeTeam} ${current.home}–${current.away} ${current.awayTeam}`;
     const varDecision = [...events].reverse().find((event) => /var/i.test(event.type ?? "") && /no goal|goal (?:cancelled|canceled|disallowed|overturned)/i.test(`${event.detail ?? ""} ${event.comments ?? ""}`) && event.time?.elapsed != null && current.elapsed != null && Math.abs(current.elapsed - event.time.elapsed) <= 10);
-    const detail = varDecision ? "A goal has been ruled out after a VAR review." : "The score has been updated.";
-    return { key: `live:${current.fixtureId}:correction:${previousScore.home}:${previousScore.away}:${current.home}:${current.away}`, text: `${detail}\n\n${score}\n${current.competition ?? "Football"}${current.elapsed != null && !finished ? ` · ${current.elapsed}′` : ""}` };
+    const simpleRemoval = (current.home === previousScore.home - 1 && current.away === previousScore.away) || (current.away === previousScore.away - 1 && current.home === previousScore.home);
+    const detail = varDecision && simpleRemoval ? `VAR update: A goal has been ruled out. The score stays ${score}.` : varDecision ? `VAR update: A goal has been ruled out. The score is now ${score}.` : `Score update: ${score}.`;
+    return { key: `live:${current.fixtureId}:correction:${previousScore.home}:${previousScore.away}:${current.home}:${current.away}`, text: `${detail}\n\n${current.competition ?? "Football"}${current.elapsed != null && !finished ? ` · ${current.elapsed}′` : ""}` };
   }
   const halftime = status === "HT" && previousScore.status.toUpperCase() !== "HT";
   if (!finished && !halftime && current.home === previousScore.home && current.away === previousScore.away) return null;
@@ -262,10 +263,10 @@ export async function runLiveSocialUpdates(): Promise<void> {
       if (!isCorrection && (posted >= 5 || Number(daily?.count ?? 0) + posted >= dailyLimit)) { previous.set(match.fixtureId, match); continue; }
       // Fetch events only for a detected update, and never hold up a post indefinitely.
       const [events, statistics] = await Promise.all([
-        match.home + match.away > 0 || isCorrection ? Promise.race([fetchApiFootballFixtureEvents(match.fixtureId, 15_000).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), 5000))]) : Promise.resolve([]),
-        match.finished || match.status.toUpperCase() === "HT" ? Promise.race([fetchApiFootballFixtureStatistics(match.fixtureId).catch(() => []), new Promise<unknown[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : Promise.resolve([]),
+        match.home + match.away > 0 || isCorrection ? Promise.race([fetchApiFootballFixtureEvents(match.fixtureId, 15_000).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), isCorrection ? 2500 : 5000))]) : Promise.resolve([]),
+        !isCorrection && (match.finished || match.status.toUpperCase() === "HT") ? Promise.race([fetchApiFootballFixtureStatistics(match.fixtureId).catch(() => []), new Promise<unknown[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : Promise.resolve([]),
       ]);
-      if (match.finished && match.home + match.away > 0 && graphicGoals(match, events).length !== match.home + match.away) {
+      if (!isCorrection && match.finished && match.home + match.away > 0 && graphicGoals(match, events).length !== match.home + match.away) {
         const started = finalEventWait.get(match.fixtureId) ?? Date.now();
         finalEventWait.set(match.fixtureId, started);
         // Give the provider one more poll to deliver the final goal events.
@@ -285,8 +286,8 @@ export async function runLiveSocialUpdates(): Promise<void> {
         if (Date.now() - started < 120_000) continue;
         if (update.text.length + 30 <= 280) update = { ...update, text: `${update.text}\nScorer awaiting confirmation.` };
       }
-      const prepared = match.finished ? await prepareSocialPhoto(match, update.text) : { text: update.text };
-      const graphic = match.finished ? await renderMatchGraphic(match, "score", undefined, events, prepared.photo).catch(() => undefined) : undefined;
+      const prepared = match.finished && !isCorrection ? await prepareSocialPhoto(match, update.text) : { text: update.text };
+      const graphic = match.finished && !isCorrection ? await renderMatchGraphic(match, "score", undefined, events, prepared.photo).catch(() => undefined) : undefined;
       update = { ...update, text: graphic ? prepared.text : update.text };
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
       const claim = isCorrection
@@ -300,6 +301,15 @@ export async function runLiveSocialUpdates(): Promise<void> {
         const tweetId = await postTweet(update.text, graphic, original?.tweet_id ? { replyTo: original.tweet_id } : undefined);
         if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
         else console.error("[social] X post failed or could not be confirmed; manual review required", update.key);
+        if (isCorrection && original?.tweet_id) {
+          const standaloneKey = `${update.key}:post`;
+          const standalone = await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", standaloneKey, update.text);
+          if (standalone) {
+            const postId = await postTweet(update.text);
+            if (postId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", postId, standaloneKey);
+            else console.error("[social] Standalone correction outcome unknown; manual review required", standaloneKey);
+          }
+        }
       } catch { console.error("[social] X post outcome unknown; manual review required", update.key); }
       previous.set(match.fixtureId, match);
       finalEventWait.delete(match.fixtureId);
