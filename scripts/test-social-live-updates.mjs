@@ -43,7 +43,12 @@ assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ ty
 assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", team: { name: "Chelsea" }, player: { name: "A. Player" }, time: { elapsed: 14 } }]).text, /A\. Player/);
 assert.doesNotMatch(scoreUpdate(match, { ...match, home: 1, elapsed: 15 }, [{ type: "Goal", team: { name: "Arsenal" }, player: { name: "A. Player" }, time: { elapsed: 2 } }]).text, /A\. Player/);
 assert.equal(scoreUpdate(match, { ...match, home: 1, scoreAvailable: false }), null);
-assert.equal(scoreUpdate({ ...match, home: 1 }, match), null, "corrections should not be called goals");
+const corrected = scoreUpdate({ ...match, home: 1 }, match);
+assert.match(corrected.text, /Score correction: Arsenal 0–0 Chelsea/);
+assert.doesNotMatch(corrected.text, /VAR|Goal!/);
+assert.match(scoreUpdate({ ...match, home: 1 }, match, [{ type: "Var", detail: "Goal cancelled", time: { elapsed: 11 } }]).text, /VAR review/);
+assert.doesNotMatch(scoreUpdate({ ...match, home: 1 }, match, [{ type: "Var", detail: "Goal cancelled", time: { elapsed: 1 } }]).text, /VAR/);
+assert.notEqual(corrected.key, goal.key);
 assert.equal(scoreUpdate(match, { ...match, home: 1, competitionCountry: "Botswana" }), null);
 assert.equal(scoreUpdate({ ...match, homeTeam: "Bournemouth", awayTeam: "Fulham" }, { ...match, homeTeam: "Bournemouth", awayTeam: "Fulham", home: 1 }), null, "unfeatured matches must not be posted");
 assert.equal(scoreUpdate({ ...match, homeTeam: "Arsenal U19" }, { ...match, homeTeam: "Arsenal U19", awayTeam: "Other U19", home: 1 }), null, "youth teams must not inherit the senior club's priority");

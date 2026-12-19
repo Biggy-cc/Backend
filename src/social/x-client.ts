@@ -56,7 +56,7 @@ function oauthHeader(method: string, url: string): string {
 }
 
 /** Post a tweet (max 280 chars). Returns tweet id or null. */
-export async function postTweet(text: string, image?: Buffer | Buffer[], options?: { requireAllMedia?: boolean; throwOnReject?: boolean }): Promise<string | null> {
+export async function postTweet(text: string, image?: Buffer | Buffer[], options?: { requireAllMedia?: boolean; throwOnReject?: boolean; replyTo?: string }): Promise<string | null> {
   if (!isXConfigured()) {
     console.warn("[x] Credentials missing — skipping post");
     return null;
@@ -83,7 +83,7 @@ export async function postTweet(text: string, image?: Buffer | Buffer[], options
       Authorization: oauthHeader("POST", url),
       "Content-Type": "application/json",
     },
-    body: JSON.stringify({ text: body, ...(mediaIds.length ? { media: { media_ids: mediaIds } } : {}) }),
+    body: JSON.stringify({ text: body, ...(mediaIds.length ? { media: { media_ids: mediaIds } } : {}), ...(options?.replyTo ? { reply: { in_reply_to_tweet_id: options.replyTo } } : {}) }),
   });
 
   if (!res.ok) {
