@@ -119,8 +119,8 @@ export function scoreUpdate(previousScore: ApiFootballScore | undefined, current
   if (corrected) {
     const score = `${current.homeTeam} ${current.home}–${current.away} ${current.awayTeam}`;
     const varDecision = [...events].reverse().find((event) => /var/i.test(event.type ?? "") && /no goal|goal (?:cancelled|canceled|disallowed|overturned)/i.test(`${event.detail ?? ""} ${event.comments ?? ""}`) && event.time?.elapsed != null && current.elapsed != null && Math.abs(current.elapsed - event.time.elapsed) <= 10);
-    const detail = varDecision ? "A goal has been ruled out after a VAR review." : "The match feed has corrected the score.";
-    return { key: `live:${current.fixtureId}:correction:${previousScore.home}:${previousScore.away}:${current.home}:${current.away}`, text: `Score correction: ${score}. ${detail}\n\n${current.competition ?? "Football"}${current.elapsed != null && !finished ? ` · ${current.elapsed}′` : ""}` };
+    const detail = varDecision ? "A goal has been ruled out after a VAR review." : "The score has been updated.";
+    return { key: `live:${current.fixtureId}:correction:${previousScore.home}:${previousScore.away}:${current.home}:${current.away}`, text: `${detail}\n\n${score}\n${current.competition ?? "Football"}${current.elapsed != null && !finished ? ` · ${current.elapsed}′` : ""}` };
   }
   const halftime = status === "HT" && previousScore.status.toUpperCase() !== "HT";
   if (!finished && !halftime && current.home === previousScore.home && current.away === previousScore.away) return null;
