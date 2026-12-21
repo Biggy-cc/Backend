@@ -21,7 +21,11 @@ const realNow = Date.now;
 let now = realNow();
 Date.now = () => now;
 try {
-  const { classifyApiFootballLimit, fetchApiFootballLiveScores } = await import("../dist/api-football/client.js");
+  const { classifyApiFootballLimit, fetchApiFootballLiveScores, shouldProbeConflictingQuota } = await import("../dist/api-football/client.js");
+  assert.equal(shouldProbeConflictingQuota(7208, now - 1000, now, false), true);
+  assert.equal(shouldProbeConflictingQuota(0, now - 1000, now, false), false);
+  assert.equal(shouldProbeConflictingQuota(7208, now - 120001, now, false), false);
+  assert.equal(shouldProbeConflictingQuota(7208, now - 1000, now, true), false);
   assert.equal(classifyApiFootballLimit('You have reached the request limit for the day.'), "daily");
   assert.equal(classifyApiFootballLimit('Too many requests per minute'), "minute");
   assert.equal(classifyApiFootballLimit('HTTP error', 429), "minute");

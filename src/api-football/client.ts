@@ -150,6 +150,13 @@ const FREE_MIN_GAP_MS = 7_000;
 const PAID_MIN_GAP_MS = 1_000;
 const MINUTE_LIMIT_COOLDOWN_MS = 65_000;
 let providerDailyLimit: number | null = null;
+let lastProviderAllowance: { remaining: number; observedAt: number } | null = null;
+let quotaContradictionProbeDay: string | null = null;
+
+/** One conservative recheck when a fresh successful response conflicts with a daily-limit error. */
+export function shouldProbeConflictingQuota(remaining: number | null, observedAt: number | null, now: number, alreadyProbed: boolean): boolean {
+  return !alreadyProbed && remaining !== null && remaining > 0 && observedAt !== null && now >= observedAt && now - observedAt <= 120_000;
+}
 
 /** Keep conservative free-tier pacing until the provider itself confirms a paid allowance. */
 export function providerGapMs(mode: "free" | "paid", reportedDailyLimit: number | null): number {
@@ -256,6 +263,7 @@ export async function apiGet<T>(
     const remaining = res.headers["x-ratelimit-requests-remaining"];
     if (remaining != null) {
       const rem = Number(remaining);
+      if (Number.isFinite(rem) && rem >= 0) lastProviderAllowance = { remaining: rem, observedAt: Date.now() };
       console.log(
         `[api-football] call ok — remaining today (provider): ${remaining} | local budget used: ${getApiFootballCallsToday()}/${getApiFootballConfig().dailyBudget}`
       );
@@ -270,7 +278,14 @@ export async function apiGet<T>(
     const msg = `${err instanceof Error ? err.message : String(err)} ${responseData ? JSON.stringify(responseData) : ""}`;
     const limit = classifyApiFootballLimit(msg, status);
     if (limit === "daily") {
-      pauseProviderUntil(nextUtcMidnightPlus(5), `daily quota on ${path}`);
+      const now = Date.now();
+      const day = new Date(now).toISOString().slice(0, 10);
+      if (shouldProbeConflictingQuota(lastProviderAllowance?.remaining ?? null, lastProviderAllowance?.observedAt ?? null, now, quotaContradictionProbeDay === day)) {
+        quotaContradictionProbeDay = day;
+        pauseProviderUntil(5 * 60_000, `conflicting daily quota signal on ${path}; scheduling one recheck`);
+      } else {
+        pauseProviderUntil(nextUtcMidnightPlus(5), `daily quota on ${path}`);
+      }
     } else if (limit === "minute") {
       const retryAfter = Number(
         (err as { response?: { headers?: Record<string, string> } })?.response
