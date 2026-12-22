@@ -1,0 +1,9 @@
+# Biggy on X: growth workflow
+
+The existing opt-in X live worker chooses featured fixtures, enforces the shared `X_DAILY_POST_LIMIT`, and retains duplicate-claim and correction handling. The daily slate tells fans what Biggy is covering; live and final reports use verified scores and events. The final-result prompt invites the winning side's fans to discuss the match without inventing match events.
+
+When `X_LIVE_UPDATES=1`, `SOCIAL_MODE=auto`, and X credentials are present, the scheduler also tries a **single** introduction at 10:30 UTC (`X_GROWTH_CRON` overrides the schedule). It uses the same daily budget and an enduring deduplication key. It is not pinned automatically, and replies are not automated. Unknown send outcomes remain claimed for human review rather than risking duplicate posts. Definitive rejection releases the claim for retry.
+
+The introduction has `utm_source=x`, `utm_medium=social`, and `utm_campaign=intro` so a configured analytics system can identify its visits. These parameters alone do not measure traffic, signups, or retention. Configure a consent-appropriate analytics and conversion funnel before claiming attribution. Compare impressions, profile visits and engagement in X Analytics, and compare tagged sessions, signups and return visits in the website analytics tool. Neither impressions nor signups are presently collected by the report below.
+
+After building, run `node scripts/social-growth-report.mjs` with read access to the production database to list the last 14 days of confirmed and uncertain posts by format. It prints post text and links; treat the output as internal. It makes no X API calls. Review performance in batches and test changes with relevant, verified match context. A human should review and send any replies; do not automate unsolicited replies or promote only winning parlays.

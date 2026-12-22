@@ -1,0 +1,37 @@
+import assert from "node:assert/strict";
+import { runMigrations, dbGet, dbRun } from "../dist/db/client.js";
+import { INTRO_KEY, INTRO_TEXT, runGrowthIntroduction } from "../dist/social/growth.js";
+
+assert.ok(INTRO_TEXT.length <= 280, "the publisher must not truncate the introduction or its link");
+assert.match(INTRO_TEXT, /utm_source=x/);
+assert.match(INTRO_TEXT, /Which team|Who do you support/);
+await runMigrations();
+let sent = 0;
+globalThis.fetch = async (_url, options) => {
+  const body = JSON.parse(options.body);
+  assert.equal(body.text, INTRO_TEXT);
+  sent++;
+  return new Response(JSON.stringify({ data: { id: "test-growth-post" } }), { status: 200 });
+};
+await runGrowthIntroduction();
+await runGrowthIntroduction();
+assert.equal(sent, 1, "the introduction must only be sent once");
+assert.equal((await dbGet("SELECT tweet_id FROM social_posts WHERE dedup_key = ?", INTRO_KEY)).tweet_id, "test-growth-post");
+await dbRun("DELETE FROM social_posts WHERE dedup_key = ?", INTRO_KEY);
+process.env.SOCIAL_MODE = "manual";
+await runGrowthIntroduction();
+assert.equal(sent, 1, "manual mode must not post");
+process.env.SOCIAL_MODE = "auto";
+process.env.X_DAILY_POST_LIMIT = "1";
+await dbRun("INSERT INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, ?, datetime('now'))", "live_update", "existing", "existing", "existing");
+await runGrowthIntroduction();
+assert.equal(sent, 1, "shared daily budget must stop additional posts");
+await dbRun("DELETE FROM social_posts WHERE dedup_key = ?", "existing");
+process.env.X_DAILY_POST_LIMIT = "20";
+globalThis.fetch = async () => { throw new Error("network timeout"); };
+await runGrowthIntroduction();
+assert.ok(await dbGet("SELECT dedup_key FROM social_posts WHERE dedup_key = ? AND tweet_id IS NULL", INTRO_KEY), "uncertain send must remain claimed");
+globalThis.fetch = async () => { sent++; return new Response(JSON.stringify({data: {id: "duplicate"}}), {status:200}); };
+await runGrowthIntroduction();
+assert.equal(sent, 1, "uncertain sends must not be repeated automatically");
+console.log("Social growth checks passed");

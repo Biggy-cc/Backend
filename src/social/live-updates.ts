@@ -161,7 +161,7 @@ export function scoreUpdate(previousScore: ApiFootballScore | undefined, current
   }
   const stat = (finished || halftime) ? matchStatistic(current, statistics) : null;
   if (stat && headline.length + stat.length < 190) headline += `\n${stat}`;
-  const prompt = finished ? "\n\nWho stood out for you?" : "";
+  const prompt = finished ? (leader ? `\n\n${leader} fans, who stood out for you?` : "\n\nWho stood out for you?") : "";
   const text = `${headline}\n\n${current.competition ?? "Football"}${!finished && !halftime && current.elapsed != null ? ` · ${current.elapsed}′` : ""}${prompt}`;
   return { key: `live:${current.fixtureId}:${suffix}`, text: text.length <= 280 ? text : `${score}\n${current.competition ?? "Football"}` };
 }

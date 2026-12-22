@@ -10,6 +10,7 @@ import { postNewWins } from "../social/posts.js";
 import { runLiveSocialUpdates, selectFeaturedMatches } from "../social/live-updates.js";
 import { runResultsRoundups } from "../social/results-roundup.js";
 import { runDailySlate } from "../social/editorial-slate.js";
+import { runGrowthIntroduction } from "../social/growth.js";
 import { qualityReport } from "../chat/quality.js";
 
 export function startScheduler() {
@@ -110,6 +111,9 @@ export function startScheduler() {
   });
   if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_DAILY_SLATE_CRON ?? "0 9-21 * * *", () => {
     void runDailySlate(selectFeaturedMatches).catch((err) => console.error("[social] Daily slate failed:", err));
+  }, { timezone: "UTC" });
+  if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_GROWTH_CRON ?? "30 10 * * *", () => {
+    void runGrowthIntroduction().catch((err) => console.error("[social] Introduction failed:", err));
   }, { timezone: "UTC" });
   if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_RESULTS_ROUNDUP_CRON ?? "15 0-3,20-23 * * *", () => {
     void runResultsRoundups().catch((err) => console.error("[social] Results roundup failed:", err));
