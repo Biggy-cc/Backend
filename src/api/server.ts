@@ -17,6 +17,7 @@ import { getFootballFeedHealth } from "../api-football/client.js";
 import { randomUUID } from "node:crypto";
 import { createAccountSession, revokeAccountSession, verifyGoogleCredential } from "./google-auth.js";
 import { getVerifiedGoogleAccess, upsertGoogleAccount } from "../db/google-accounts.js";
+import { dbGet, dbRun } from "../db/client.js";
 import { readWorkspace, validateWorkspace, writeWorkspace } from "../db/google-workspace.js";
 import { startGoogleCheckout, getGoogleCheckout, googleCheckoutBelongsTo } from "./google-checkout.js";
 import { extendSubscriptionUntil, formatSubscriptionDate } from "../db/users.js";
@@ -100,6 +101,22 @@ export function startApiServer(port: number, host = "0.0.0.0") {
         console.error("[api] Google sign-in failed:", err instanceof Error ? err.message : "unknown error");
         sendJson(res, 503, { error: "Account service is temporarily unavailable. Please try again." });
       }
+      return;
+    }
+
+    if (req.method === "POST" && url === "/api/google/profile") {
+      try {
+        const body = await readJsonBody<{ credential?: string; displayName?: unknown }>(req);
+        const user = await verifyGoogleCredential(body.credential ?? "");
+        if (body.displayName !== undefined) {
+          if (typeof body.displayName !== "string") { sendJson(res, 400, { error: "Enter a display name." }); return; }
+          const name = body.displayName.trim().replace(/\s+/gu, " ");
+          if (name.length < 2 || name.length > 30 || /[\p{Cc}\p{Cf}]/u.test(name)) { sendJson(res, 400, { error: "Use 2 to 30 characters for your display name." }); return; }
+          await dbRun("INSERT INTO google_profiles (google_sub, display_name) VALUES (?, ?) ON CONFLICT(google_sub) DO UPDATE SET display_name = excluded.display_name, updated_at = datetime('now')", user.sub, name);
+        }
+        const profile = await dbGet<{ display_name: string }>("SELECT display_name FROM google_profiles WHERE google_sub = ?", user.sub);
+        sendJson(res, 200, { displayName: profile?.display_name ?? null }, { "Cache-Control": "no-store" });
+      } catch { sendJson(res, 503, { error: "Could not update your profile. Please try again." }, { "Cache-Control": "no-store" }); }
       return;
     }
 

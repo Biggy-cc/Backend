@@ -38,6 +38,12 @@ CREATE TABLE IF NOT EXISTS google_workspace (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS google_profiles (
+  google_sub TEXT PRIMARY KEY,
+  display_name TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS google_sessions (
   token_hash TEXT PRIMARY KEY,
   google_sub TEXT NOT NULL,
