@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { quietDayCopy } from '../dist/social/quiet-day.js';
+const base={fixtureId:42,homeTeam:'Arsenal',awayTeam:'Chelsea',home:2,away:1,status:'FT',finished:true,scoreAvailable:true,competition:'Premier League',competitionCountry:'England'};
+const result=quietDayCopy([base],'2026-12-29');
+assert.match(result.text,/Arsenal 2–1 Chelsea/);
+assert.equal(result.key,'quiet:result:42');
+assert.match(quietDayCopy([{...base,home:1,away:1}],'2026-12-29').text,/happier/);
+for (const fixture of [{...base,status:'1H'},{...base,scoreAvailable:false},{...base,competition:'Youth League'}]) assert.match(quietDayCopy([fixture],'2026-12-29').key,/^quiet:prompt:/);
+assert.notEqual(quietDayCopy([],'2026-12-29').text,quietDayCopy([],'2026-12-30').text);
+console.log('Quiet-day selection checks passed');
