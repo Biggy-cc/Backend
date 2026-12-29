@@ -44,6 +44,12 @@ CREATE TABLE IF NOT EXISTS google_profiles (
   updated_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 
+CREATE TABLE IF NOT EXISTS google_avatars (
+  google_sub TEXT PRIMARY KEY,
+  image_data TEXT NOT NULL,
+  updated_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
 CREATE TABLE IF NOT EXISTS google_sessions (
   token_hash TEXT PRIMARY KEY,
   google_sub TEXT NOT NULL,

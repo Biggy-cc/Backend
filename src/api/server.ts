@@ -106,7 +106,7 @@ export function startApiServer(port: number, host = "0.0.0.0") {
 
     if (req.method === "POST" && url === "/api/google/profile") {
       try {
-        const body = await readJsonBody<{ credential?: string; displayName?: unknown }>(req);
+        const body = await readJsonBody<{ credential?: string; displayName?: unknown; avatar?: unknown }>(req, 96 * 1024);
         const user = await verifyGoogleCredential(body.credential ?? "");
         if (body.displayName !== undefined) {
           if (typeof body.displayName !== "string") { sendJson(res, 400, { error: "Enter a display name." }); return; }
@@ -114,8 +114,18 @@ export function startApiServer(port: number, host = "0.0.0.0") {
           if (name.length < 2 || name.length > 30 || /[\p{Cc}\p{Cf}]/u.test(name)) { sendJson(res, 400, { error: "Use 2 to 30 characters for your display name." }); return; }
           await dbRun("INSERT INTO google_profiles (google_sub, display_name) VALUES (?, ?) ON CONFLICT(google_sub) DO UPDATE SET display_name = excluded.display_name, updated_at = datetime('now')", user.sub, name);
         }
+        if (body.avatar !== undefined) {
+          if (body.avatar === null) await dbRun("DELETE FROM google_avatars WHERE google_sub = ?", user.sub);
+          else {
+            if (typeof body.avatar !== "string" || body.avatar.length > 70000 || !/^data:image\/jpeg;base64,\/[A-Za-z0-9+/]+={0,2}$/.test(body.avatar)) { sendJson(res, 400, { error: "Please choose a valid image." }); return; }
+            const bytes = Buffer.from(body.avatar.slice("data:image/jpeg;base64,".length), "base64");
+            if (bytes.length < 4 || bytes[0] !== 0xff || bytes[1] !== 0xd8 || bytes[bytes.length - 2] !== 0xff || bytes[bytes.length - 1] !== 0xd9) { sendJson(res, 400, { error: "Please choose a valid image." }); return; }
+            await dbRun("INSERT INTO google_avatars (google_sub, image_data) VALUES (?, ?) ON CONFLICT(google_sub) DO UPDATE SET image_data = excluded.image_data, updated_at = datetime('now')", user.sub, body.avatar);
+          }
+        }
         const profile = await dbGet<{ display_name: string }>("SELECT display_name FROM google_profiles WHERE google_sub = ?", user.sub);
-        sendJson(res, 200, { displayName: profile?.display_name ?? null }, { "Cache-Control": "no-store" });
+        const avatar = await dbGet<{ image_data: string }>("SELECT image_data FROM google_avatars WHERE google_sub = ?", user.sub);
+        sendJson(res, 200, { displayName: profile?.display_name ?? null, avatar: avatar?.image_data ?? null }, { "Cache-Control": "no-store" });
       } catch { sendJson(res, 503, { error: "Could not update your profile. Please try again." }, { "Cache-Control": "no-store" }); }
       return;
     }
@@ -561,7 +571,9 @@ export function startApiServer(port: number, host = "0.0.0.0") {
           sendJson(res, 403, { error: "This checkout belongs to another Google account. Return to Biggy and start a new checkout." }); return;
         }
         const access = await getVerifiedGoogleAccess(user);
-        sendJson(res, 200, { user: { name: user.name, email: user.email, picture: user.picture }, access: { ...access, activeUntilLabel: access.activeUntil ? formatSubscriptionDate(access.activeUntil) : null } }, { "Cache-Control": "no-store" });
+        const profile = await dbGet<{ display_name: string }>("SELECT display_name FROM google_profiles WHERE google_sub = ?", user.sub);
+        const avatar = await dbGet<{ image_data: string }>("SELECT image_data FROM google_avatars WHERE google_sub = ?", user.sub);
+        sendJson(res, 200, { user: { name: profile?.display_name ?? user.name, email: user.email, picture: avatar?.image_data ?? user.picture }, access: { ...access, activeUntilLabel: access.activeUntil ? formatSubscriptionDate(access.activeUntil) : null } }, { "Cache-Control": "no-store" });
       } catch {
         sendJson(res, 401, { error: "Could not verify your account. Please sign in again." }, { "Cache-Control": "no-store" });
       }
