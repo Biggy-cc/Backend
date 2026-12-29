@@ -1,6 +1,9 @@
 /** Player IDs come from fixture events, not from user-supplied URLs. */
-export function scorerId(events: Array<{ type?: string; detail?: string; comments?: string | null; player?: { id?: number | null } }>): number | undefined {
-  return events.find(e => e.type?.toLowerCase() === 'goal' && !/missed|disallow|cancel|own goal|shootout/i.test(`${e.detail ?? ''} ${e.comments ?? ''}`) && Number.isSafeInteger(e.player?.id) && (e.player?.id ?? 0) > 0)?.player?.id ?? undefined;
+export function scorerId(events: Array<{ type?: string; detail?: string; comments?: string | null; player?: { id?: number | null }; time?: { elapsed?: number | null; extra?: number | null } }>, latest = false): number | undefined {
+  const sorted = latest ? [...events].sort((a, b) => ((b.time?.elapsed ?? 0) * 100 + (b.time?.extra ?? 0)) - ((a.time?.elapsed ?? 0) * 100 + (a.time?.extra ?? 0))) : events;
+  const goals = sorted.filter(e => e.type?.toLowerCase() === 'goal' && !/missed|disallow|cancel|shootout/i.test(`${e.detail ?? ''} ${e.comments ?? ''}`));
+  const goal = latest ? goals[0] : goals.find(e => !/own goal/i.test(e.detail ?? '') && Number.isSafeInteger(e.player?.id) && (e.player?.id ?? 0) > 0);
+  return goal && !/own goal/i.test(goal.detail ?? '') && Number.isSafeInteger(goal.player?.id) && (goal.player?.id ?? 0) > 0 ? goal.player!.id! : undefined;
 }
 export async function fetchPlayerPhoto(id: number): Promise<Buffer | undefined> {
   if (!Number.isSafeInteger(id) || id <= 0) return undefined;

@@ -5,6 +5,7 @@ import { isXConfigured, isXTemporarilyPaused, postTweet, XMediaUploadError } fro
 import { wasPosted } from "./store.js";
 import { fetchResearchNews, type ResearchNews } from "../news/google.js";
 import { graphicGoals, renderMatchGraphic, renderLineupGraphic } from "./graphics.js";
+import { fetchPlayerPhoto, scorerId } from "./player-photo.js";
 import { readEditorialSlate } from "./editorial-slate.js";
 import { createHash } from "node:crypto";
 import { findEditorialPhoto, discoverEditorialPhoto, fetchEditorialPhoto, photoCaption } from "./photo-library.js";
@@ -286,8 +287,14 @@ export async function runLiveSocialUpdates(): Promise<void> {
         if (Date.now() - started < 120_000) continue;
         if (update.text.length + 30 <= 280) update = { ...update, text: `${update.text}\nScorer awaiting confirmation.` };
       }
-      const prepared = match.finished && !isCorrection ? await prepareSocialPhoto(match, update.text) : { text: update.text };
-      const graphic = match.finished && !isCorrection ? await renderMatchGraphic(match, "score", undefined, events, prepared.photo).catch(() => undefined) : undefined;
+      // Only show a player when the event feed agrees with the current score.
+      const completeGoals = graphicGoals(match, events);
+      const playerId = !isCorrection && (newGoal || match.finished) && match.home + match.away > 0 && completeGoals.length === match.home + match.away
+        ? scorerId(events, true) : undefined;
+      const playerPhoto = playerId ? await fetchPlayerPhoto(playerId) : undefined;
+      const prepared = match.finished && !isCorrection && !playerPhoto ? await prepareSocialPhoto(match, update.text) : { text: update.text };
+      const shouldRender = !isCorrection && (match.finished || (newGoal && Boolean(playerPhoto)));
+      const graphic = shouldRender ? await renderMatchGraphic(match, "score", undefined, events, prepared.photo, playerPhoto ? "Player photo: API-Football" : undefined, playerPhoto).catch(() => undefined) : undefined;
       update = { ...update, text: graphic ? prepared.text : update.text };
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
       const claim = isCorrection
@@ -296,7 +303,7 @@ export async function runLiveSocialUpdates(): Promise<void> {
       if (!claim) { previous.set(match.fixtureId, match); continue; }
       posted++;
       try {
-        // Goals are quick text reports; final scores get a richer graphic.
+        // Keep score updates moving even when a player image is unavailable.
         const original = isCorrection ? await dbGet<{ tweet_id: string | null }>("SELECT tweet_id FROM social_posts WHERE dedup_key = ?", `live:${match.fixtureId}:${prior!.home}:${prior!.away}`) : undefined;
         const tweetId = await postTweet(update.text, graphic, original?.tweet_id ? { replyTo: original.tweet_id } : undefined);
         if (tweetId) await dbRun("UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?", tweetId, update.key);
