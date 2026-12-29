@@ -11,6 +11,7 @@ import { runLiveSocialUpdates, selectFeaturedMatches } from "../social/live-upda
 import { runResultsRoundups } from "../social/results-roundup.js";
 import { runDailySlate } from "../social/editorial-slate.js";
 import { runGrowthIntroduction } from "../social/growth.js";
+import { runAutoReplies } from "../social/auto-replies.js";
 import { qualityReport } from "../chat/quality.js";
 
 export function startScheduler() {
@@ -114,6 +115,9 @@ export function startScheduler() {
   }, { timezone: "UTC" });
   if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_GROWTH_CRON ?? "30 10 * * *", () => {
     void runGrowthIntroduction().catch((err) => console.error("[social] Introduction failed:", err));
+  }, { timezone: "UTC" });
+  if (process.env.X_AUTO_REPLY_ENABLED === "1" && process.env.X_AUTO_REPLY_APPROVED === "1") cron.schedule(process.env.X_AUTO_REPLY_CRON ?? "*/10 * * * *", () => {
+    void runAutoReplies().catch((err) => console.error("[social] Auto reply failed:", err));
   }, { timezone: "UTC" });
   if (process.env.X_LIVE_UPDATES === "1") cron.schedule(process.env.X_RESULTS_ROUNDUP_CRON ?? "15 0-3,20-23 * * *", () => {
     void runResultsRoundups().catch((err) => console.error("[social] Results roundup failed:", err));
