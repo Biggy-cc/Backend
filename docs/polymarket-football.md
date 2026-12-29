@@ -1,0 +1,7 @@
+# Polymarket football discovery
+
+Biggy's chat can use the public Gamma search for an explicit Polymarket question, such as “What does Polymarket say about Arsenal vs Fulham?” It returns matching open football events, market questions, source links, displayed outcome prices and retrieval time. It does not place trades or make external posts. The market lookup is independent of sportsbook odds and cannot price parlay legs. Ask for the exact match if results are ambiguous; absent or unavailable data is not zero. Displayed prices can differ from executable prices and should not be described as a calibrated probability. Results are filtered by the provider's soccer tag, team names and open/accepting status. Team aliases, season dates, thin liquidity and provider freshness can still limit coverage; do not assume an event matches a selected API-Football fixture without verified IDs and dates.
+
+Search is cached for 60 seconds and concurrent identical requests are shared. Public Gamma data is documented as unauthenticated, but API rate limits and data terms still apply. No credentials or trading integration are needed.
+
+For X, `node scripts/draft-football-discussion.mjs YYYY-MM-DD` produces up to five internal ideas based on featured completed fixtures. Review the verified score, the original discussion and draft before manually replying. The script does not read other accounts, send replies, post automatically, or measure engagement. The existing live worker retains its match selection, deduplication and daily budget.

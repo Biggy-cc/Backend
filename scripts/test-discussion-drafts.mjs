@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import {discussionDrafts} from '../dist/social/discussion-drafts.js';
+const base={fixtureId:1,homeTeam:'Arsenal',awayTeam:'Chelsea',home:2,away:1,status:'FT',finished:true,scoreAvailable:true,competition:'Premier League',competitionCountry:'England'};
+assert.match(discussionDrafts([base])[0].draft,/Arsenal 2–1 Chelsea/);
+assert.match(discussionDrafts([{...base,home:1,away:1}])[0].draft,/result/);
+assert.equal(discussionDrafts([{...base,status:'1H'}]).length,0);
+assert.equal(discussionDrafts([{...base,scoreAvailable:false}]).length,0);
+assert.equal(discussionDrafts([{...base,competition:'Youth League'}]).length,0);
+assert.equal(discussionDrafts([base],0).length,0);
+console.log('Discussion draft checks passed');
