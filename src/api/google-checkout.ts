@@ -8,6 +8,10 @@ import { buildWalletPayUrls } from "../payments/usdc.js";
 
 type GooglePayment = { id: string; google_sub: string; plan: BillingCycle; tier: SubscriptionTier; amount_usdc: number; reference: string; fulfilled_at: string | null; subscribed_until: string | null };
 
+export async function googleCheckoutBelongsTo(paymentId: string, sub: string): Promise<boolean> {
+  return !!(await dbGet<{ id: string }>("SELECT id FROM google_pending_payments WHERE id = ? AND google_sub = ?", paymentId, sub));
+}
+
 function checkout(row: GooglePayment, currentUntil: string | null) {
   const receiver = process.env.USDC_RECEIVER_WALLET?.trim();
   const mint = process.env.USDC_MINT?.trim();

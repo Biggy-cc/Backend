@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { createAccountSession, revokeAccountSession, verifyGoogleCredential } from "./google-auth.js";
 import { getVerifiedGoogleAccess, upsertGoogleAccount } from "../db/google-accounts.js";
 import { readWorkspace, validateWorkspace, writeWorkspace } from "../db/google-workspace.js";
-import { startGoogleCheckout, getGoogleCheckout } from "./google-checkout.js";
+import { startGoogleCheckout, getGoogleCheckout, googleCheckoutBelongsTo } from "./google-checkout.js";
 import { extendSubscriptionUntil, formatSubscriptionDate } from "../db/users.js";
 import { reserveChatUsage, reserveParlayUsage, refundChatUsage, type ChatTier } from "../chat/usage.js";
 import { getCachedFixtures } from "../api-football/cache.js";
@@ -530,6 +530,23 @@ export function startApiServer(port: number, host = "0.0.0.0") {
       } catch (err) {
         console.error("[api] GET /api/telegram-avatar failed:", err);
         sendJson(res, 502, { error: "Could not load avatar" });
+      }
+      return;
+    }
+
+    const checkoutAccountMatch = parsedUrl.pathname.match(/^\/api\/checkout\/([^/]+)\/account$/);
+    if (req.method === "POST" && checkoutAccountMatch) {
+      try {
+        const body = await readJsonBody<{ googleCredential?: string }>(req);
+        if (!body.googleCredential) { sendJson(res, 401, { error: "Please sign in to verify this checkout." }); return; }
+        const user = await verifyGoogleCredential(body.googleCredential);
+        if (!(await googleCheckoutBelongsTo(checkoutAccountMatch[1]!, user.sub))) {
+          sendJson(res, 403, { error: "This checkout belongs to another Google account. Return to Biggy and start a new checkout." }); return;
+        }
+        const access = await getVerifiedGoogleAccess(user);
+        sendJson(res, 200, { user: { name: user.name, email: user.email, picture: user.picture }, access: { ...access, activeUntilLabel: access.activeUntil ? formatSubscriptionDate(access.activeUntil) : null } }, { "Cache-Control": "no-store" });
+      } catch {
+        sendJson(res, 401, { error: "Could not verify your account. Please sign in again." }, { "Cache-Control": "no-store" });
       }
       return;
     }
