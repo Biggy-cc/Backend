@@ -44,6 +44,9 @@ export function graphicGoals(match: ApiFootballScore, events: MatchEvent[]): Arr
 }
 
 export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" | "preview", detail?: string, events: MatchEvent[] = [], photo?: Buffer, sourceCredit?: string, playerPhoto?: Buffer): Promise<Buffer> {
+  // A full-time report covers the whole match. Small player portraits and
+  // generic archive images do not meet the editorial standard for that post.
+  if (kind === "score" && match.finished) { photo = undefined; playerPhoto = undefined; }
   const [home, away] = await Promise.all([logo(match.homeLogo), logo(match.awayLogo)]);
   const badge = (data: string | null, x: number, name: string) => data
     ? `<image x="${x - 68}" y="325" width="136" height="136" href="${data}" preserveAspectRatio="xMidYMid meet"/>`

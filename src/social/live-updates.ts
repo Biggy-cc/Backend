@@ -289,13 +289,11 @@ export async function runLiveSocialUpdates(): Promise<void> {
       }
       // Only show a player when the event feed agrees with the current score.
       const completeGoals = graphicGoals(match, events);
-      const playerId = !isCorrection && (newGoal || match.finished) && match.home + match.away > 0 && completeGoals.length === match.home + match.away
+      const playerId = !isCorrection && newGoal && !match.finished && match.home + match.away > 0 && completeGoals.length === match.home + match.away
         ? scorerId(events, true) : undefined;
       const playerPhoto = playerId ? await fetchPlayerPhoto(playerId) : undefined;
-      const prepared = match.finished && !isCorrection && !playerPhoto ? await prepareSocialPhoto(match, update.text) : { text: update.text };
       const shouldRender = !isCorrection && (match.finished || (newGoal && Boolean(playerPhoto)));
-      const graphic = shouldRender ? await renderMatchGraphic(match, "score", undefined, events, prepared.photo, playerPhoto ? "Player photo: API-Football" : undefined, playerPhoto).catch(() => undefined) : undefined;
-      update = { ...update, text: graphic ? prepared.text : update.text };
+      const graphic = shouldRender ? await renderMatchGraphic(match, "score", undefined, events, undefined, playerPhoto ? "Player photo: API-Football" : undefined, playerPhoto).catch(() => undefined) : undefined;
       // Claim before calling X: an uncertain network failure must never create duplicate posts.
       const claim = isCorrection
         ? await dbGet<{ dedup_key: string }>("INSERT OR IGNORE INTO social_posts (kind, dedup_key, body, tweet_id, created_at) VALUES (?, ?, ?, NULL, datetime('now')) RETURNING dedup_key", "live_update", update.key, update.text)
