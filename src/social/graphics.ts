@@ -43,7 +43,7 @@ export function graphicGoals(match: ApiFootballScore, events: MatchEvent[]): Arr
   });
 }
 
-export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" | "preview", detail?: string, events: MatchEvent[] = [], photo?: Buffer, sourceCredit?: string): Promise<Buffer> {
+export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" | "preview", detail?: string, events: MatchEvent[] = [], photo?: Buffer, sourceCredit?: string, playerPhoto?: Buffer): Promise<Buffer> {
   const [home, away] = await Promise.all([logo(match.homeLogo), logo(match.awayLogo)]);
   const badge = (data: string | null, x: number, name: string) => data
     ? `<image x="${x - 68}" y="325" width="136" height="136" href="${data}" preserveAspectRatio="xMidYMid meet"/>`
@@ -65,6 +65,7 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <defs><linearGradient id="pitch" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#173f30"/><stop offset="1" stop-color="#061813"/></linearGradient><linearGradient id="photoShade" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#061813" stop-opacity=".4"/><stop offset=".48" stop-color="#061813" stop-opacity=".53"/><stop offset="1" stop-color="#061813" stop-opacity=".98"/></linearGradient><pattern id="grain" width="19" height="19" patternUnits="userSpaceOnUse"><circle cx="2" cy="4" r=".4" fill="#fff6df"/><circle cx="11" cy="15" r=".5" fill="#05170f"/><circle cx="17" cy="6" r=".4" fill="#fff6df"/></pattern></defs>
   <rect width="1200" height="1200" fill="url(#pitch)"/>
   ${photo ? `<image href="data:image/jpeg;base64,${photo.toString('base64')}" width="1200" height="1200" preserveAspectRatio="xMidYMid slice"/><rect width="1200" height="1200" fill="#124330" opacity=".22"/><rect width="1200" height="1200" fill="url(#grain)" opacity=".25"/><rect width="1200" height="1200" fill="url(#photoShade)"/>` : ''}
+  ${playerPhoto ? `<image x="450" y="730" width="300" height="300" href="data:image/png;base64,${playerPhoto.toString("base64")}" preserveAspectRatio="xMidYMid meet"/>` : ""}
   <g fill="none" stroke="#9abda7" stroke-width="2" opacity=".12"><circle cx="600" cy="1150" r="190"/><circle cx="600" cy="1150" r="85"/><path d="M410 1150 H790 M600 960 V1200"/></g>
   <image x="55" y="46" width="54" height="54" href="${BIGGY_MARK}"/><text x="120" y="86" font-family="Archivo Narrow" font-size="38" font-weight="700" letter-spacing="-.77" fill="#ffd700">Biggy</text>
   <text x="1145" y="80" text-anchor="end" font-size="17" font-weight="700" letter-spacing="2" fill="#c4d6c9">${escape(short(match.competition ?? "Football", 45).toUpperCase())}</text>
@@ -75,7 +76,7 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <text x="950" y="520" text-anchor="middle" font-size="26" font-weight="700" fill="#fff6df">${escape(short(match.awayTeam, 22))}</text>
   ${lines(sideGoals(match.homeTeam, match.awayTeam), 250)}${lines(sideGoals(match.awayTeam, match.homeTeam), 950)}
   ${caption ? `<text x="600" y="880" text-anchor="middle" font-size="20" fill="#d5e0d6">${escape(caption)}</text>` : ""}
-  ${sourceCredit ? `<text x="55" y="1140" font-size="17" fill="#d5e0d6" opacity=".8">${escape(short(sourceCredit, 60))}</text>` : ""}
+  ${playerPhoto && sourceCredit ? `<text x="55" y="1140" font-size="17" fill="#d5e0d6" opacity=".8">${escape(short(sourceCredit, 60))}</text>` : ""}
   <text x="1145" y="1140" text-anchor="end" font-size="18" font-weight="700" letter-spacing="1" fill="#ffd700">ASKBIGGY.COM</text></svg>`;
   return new Resvg(svg, { font: { fontFiles: [resolve(process.cwd(), "assets/fonts/Inter.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-Bold.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-BoldItalic.ttf")], loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng();
 }

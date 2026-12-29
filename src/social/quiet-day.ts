@@ -1,7 +1,8 @@
-import { fetchApiFootballScoresByDate, type ApiFootballScore } from '../api-football/client.js';
+import { fetchApiFootballScoresByDate, fetchApiFootballFixtureEvents, type ApiFootballScore } from '../api-football/client.js';
 import { dbGet, dbRun } from '../db/client.js';
 import { isFeaturedMatch, selectFeaturedMatches } from './live-updates.js';
 import { renderMatchGraphic } from './graphics.js';
+import { fetchPlayerPhoto, scorerId } from './player-photo.js';
 import { isSocialAutoMode } from './notify.js';
 import { isXConfigured, isXTemporarilyPaused, postTweet, XPostRejectedError, XMediaUploadError } from './x-client.js';
 
@@ -52,7 +53,10 @@ export async function runQuietDay(now = new Date()): Promise<void> {
     if (!claim) return;
     try {
       const match = yesterday.find(item => post.key === `quiet:result:${item.fixtureId}`);
-      const graphic = match ? await renderMatchGraphic(match, 'score', undefined, [], undefined, 'Match data & crests: API-Football') : undefined;
+      const events = match ? await fetchApiFootballFixtureEvents(match.fixtureId).catch(() => []) : [];
+      const playerId = scorerId(events);
+      const playerPhoto = playerId ? await fetchPlayerPhoto(playerId) : undefined;
+      const graphic = match ? await renderMatchGraphic(match, 'score', undefined, events, undefined, 'Player photo: API-Football', playerPhoto) : undefined;
       const id = await postTweet(post.text, graphic, { throwOnReject: true, requireAllMedia: Boolean(graphic) });
       if (id) await dbRun('UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?', id, post.key);
       else console.error('[social] Quiet-day post outcome unknown; manual review required');

@@ -1,0 +1,10 @@
+import assert from 'node:assert/strict';
+import { scorerId, fetchPlayerPhoto } from '../dist/social/player-photo.js';
+assert.equal(scorerId([{type:'Goal',detail:'Own Goal',player:{id:5}},{type:'Goal',detail:'Normal Goal',player:{id:42}}]),42);
+assert.equal(scorerId([{type:'Goal',detail:'Missed Penalty',player:{id:5}}]),undefined);
+assert.equal(await fetchPlayerPhoto(-1),undefined);
+let url=''; globalThis.fetch=async (u)=>{url=String(u);return new Response(Buffer.from('89504e470d0a1a0a00','hex'),{status:200,headers:{'content-type':'image/png'}})};
+assert.ok(await fetchPlayerPhoto(42)); assert.equal(url,'https://media.api-sports.io/football/players/42.png');
+globalThis.fetch=async ()=>new Response('not an image',{status:200,headers:{'content-type':'image/png'}});
+assert.equal(await fetchPlayerPhoto(42),undefined);
+console.log('Player photo selection and validation checks passed');

@@ -1166,7 +1166,7 @@ export function getFootballFeedHealth(date?: string) {
 type ApiFixtureEvent = {
   time?: { elapsed?: number | null; extra?: number | null };
   team?: { name?: string };
-  player?: { name?: string | null };
+  player?: { id?: number | null; name?: string | null };
   assist?: { name?: string | null };
   type?: string;
   detail?: string;
