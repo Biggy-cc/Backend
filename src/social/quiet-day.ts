@@ -1,8 +1,9 @@
 import { fetchApiFootballScoresByDate, type ApiFootballScore } from '../api-football/client.js';
 import { dbGet, dbRun } from '../db/client.js';
 import { isFeaturedMatch, selectFeaturedMatches } from './live-updates.js';
+import { renderMatchGraphic } from './graphics.js';
 import { isSocialAutoMode } from './notify.js';
-import { isXConfigured, isXTemporarilyPaused, postTweet, XPostRejectedError } from './x-client.js';
+import { isXConfigured, isXTemporarilyPaused, postTweet, XPostRejectedError, XMediaUploadError } from './x-client.js';
 
 const prompts = [
   'Which football match made you fall in love with the game?',
@@ -50,11 +51,13 @@ export async function runQuietDay(now = new Date()): Promise<void> {
     );
     if (!claim) return;
     try {
-      const id = await postTweet(post.text, undefined, { throwOnReject: true });
+      const match = yesterday.find(item => post.key === `quiet:result:${item.fixtureId}`);
+      const graphic = match ? await renderMatchGraphic(match, 'score', undefined, [], undefined, 'Match data & crests: API-Football') : undefined;
+      const id = await postTweet(post.text, graphic, { throwOnReject: true, requireAllMedia: Boolean(graphic) });
       if (id) await dbRun('UPDATE social_posts SET tweet_id = ? WHERE dedup_key = ?', id, post.key);
       else console.error('[social] Quiet-day post outcome unknown; manual review required');
     } catch (error) {
-      if (error instanceof XPostRejectedError) await dbRun('DELETE FROM social_posts WHERE dedup_key = ? AND tweet_id IS NULL', post.key);
+      if (error instanceof XPostRejectedError || error instanceof XMediaUploadError) await dbRun('DELETE FROM social_posts WHERE dedup_key = ? AND tweet_id IS NULL', post.key);
       else console.error('[social] Quiet-day post outcome unknown; manual review required');
     }
   } finally { running = false; }

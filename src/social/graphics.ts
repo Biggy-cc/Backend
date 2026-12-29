@@ -43,7 +43,7 @@ export function graphicGoals(match: ApiFootballScore, events: MatchEvent[]): Arr
   });
 }
 
-export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" | "preview", detail?: string, events: MatchEvent[] = [], photo?: Buffer): Promise<Buffer> {
+export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" | "preview", detail?: string, events: MatchEvent[] = [], photo?: Buffer, sourceCredit?: string): Promise<Buffer> {
   const [home, away] = await Promise.all([logo(match.homeLogo), logo(match.awayLogo)]);
   const badge = (data: string | null, x: number, name: string) => data
     ? `<image x="${x - 68}" y="325" width="136" height="136" href="${data}" preserveAspectRatio="xMidYMid meet"/>`
@@ -75,6 +75,7 @@ export async function renderMatchGraphic(match: ApiFootballScore, kind: "score" 
   <text x="950" y="520" text-anchor="middle" font-size="26" font-weight="700" fill="#fff6df">${escape(short(match.awayTeam, 22))}</text>
   ${lines(sideGoals(match.homeTeam, match.awayTeam), 250)}${lines(sideGoals(match.awayTeam, match.homeTeam), 950)}
   ${caption ? `<text x="600" y="880" text-anchor="middle" font-size="20" fill="#d5e0d6">${escape(caption)}</text>` : ""}
+  ${sourceCredit ? `<text x="55" y="1140" font-size="17" fill="#d5e0d6" opacity=".8">${escape(short(sourceCredit, 60))}</text>` : ""}
   <text x="1145" y="1140" text-anchor="end" font-size="18" font-weight="700" letter-spacing="1" fill="#ffd700">ASKBIGGY.COM</text></svg>`;
   return new Resvg(svg, { font: { fontFiles: [resolve(process.cwd(), "assets/fonts/Inter.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-Bold.ttf"), resolve(process.cwd(), "assets/fonts/ArchivoNarrow-BoldItalic.ttf")], loadSystemFonts: false, defaultFontFamily: "Inter" } }).render().asPng();
 }
