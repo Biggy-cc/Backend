@@ -333,10 +333,15 @@ function isUpcomingStatus(short?: string): boolean {
 
 async function resolveApiFootballTeam(teamName: string): Promise<ApiTeamSearchRow | null> {
   const candidates = await apiGet<ApiTeamSearchRow[]>("/teams", { search: teamName });
-  const query = teamName.trim().toLowerCase();
-  return (candidates ?? []).find((row) => row.team.name.toLowerCase() === query)
-    ?? candidates?.[0]
-    ?? null;
+  const normalize = (name: string) => name.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().replace(/\s+/g, " ");
+  const youth = (name: string) => /(?:\bu\s*(?:1[0-9]|2[0-3])\b|\bunder\s*(?:1[0-9]|2[0-3])\b|\b(?:youth|academy|reserves?|women|ladies)\b|\b(?:ii|b)\s*$)/i.test(normalize(name));
+  const query = normalize(teamName);
+  const eligible = (candidates ?? []).filter((row) => youth(query) || !youth(row.team.name));
+  const exact = eligible.filter((row) => normalize(row.team.name) === query);
+  if (exact.length === 1) return exact[0]!;
+  if (exact.length > 1 || !query) return null;
+  const matching = eligible.filter((row) => (` ${normalize(row.team.name)} `).includes(` ${query} `));
+  return matching.length === 1 ? matching[0]! : null;
 }
 
 /** Avoid silently choosing a different club when a name is ambiguous. */
