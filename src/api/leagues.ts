@@ -1,6 +1,6 @@
 import {
   fetchApiFootballCurrentLeagues,
-  fetchApiFootballStandings,
+  fetchLiveStandings,
 } from "../api-football/client.js";
 
 export async function getLeaguesPayload() {
@@ -8,5 +8,5 @@ export async function getLeaguesPayload() {
 }
 
 export async function getStandingsPayload(leagueId: number, season: number) {
-  return fetchApiFootballStandings(leagueId, season);
+  return fetchLiveStandings(leagueId, season);
 }

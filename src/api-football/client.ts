@@ -1,4 +1,5 @@
 import axios, { type AxiosInstance } from "axios";
+import { projectPremierLeagueTable, type TableFixture } from "./live-standings.js";
 import { ProviderRequestQueue } from "./request-queue.js";
 import type { TxlineFixture, TxlineOddsEntry } from "../txline/client.js";
 import {
@@ -93,6 +94,8 @@ export type ApiFootballStanding = {
 
 let currentLeaguesCache: { savedAt: number; leagues: ApiFootballLeague[] } | null = null;
 const standingsCache = new Map<string, { savedAt: number; rows: ApiFootballStanding[] }>();
+const tableFixturesCache = new Map<string, { savedAt: number; fixtures: TableFixture[] }>();
+const tableFixturesInFlight = new Map<string, Promise<TableFixture[]>>();
 
 type ApiAnalysisFixtureRow = ApiFixtureRow & {
   goals?: { home: number | null; away: number | null };
@@ -402,6 +405,36 @@ export async function fetchApiFootballStandings(
   return rows;
 }
 
+/** Live projections are currently supported only for the Premier League. */
+export async function fetchLiveStandings(leagueId: number, season: number): Promise<{ standings: ApiFootballStanding[]; provisional: boolean; liveAvailable: boolean; asOf?: string }> {
+  const rows = await fetchApiFootballStandings(leagueId, season);
+  if (leagueId !== 39 || !rows.length) return { standings: rows, provisional: false, liveAvailable: false };
+  const key = `${leagueId}:${season}`;
+  try {
+    let cached = tableFixturesCache.get(key);
+    if (!cached || Date.now() - cached.savedAt >= 60_000) {
+      let request = tableFixturesInFlight.get(key);
+      if (!request) {
+        request = apiGet<ApiFixtureScoreRow[]>("/fixtures", { league: leagueId, season }, 1).then(raw => {
+          if (!Array.isArray(raw) || !raw.length) throw new Error("No season fixtures available");
+          const fixtures = raw.map(row => ({ id: row.fixture.id, kickoff: row.fixture.date ?? "", status: (row.fixture.status?.short ?? "").toUpperCase(), homeId: row.teams.home.id, awayId: row.teams.away.id, home: row.goals?.home ?? null, away: row.goals?.away ?? null }));
+          tableFixturesCache.set(key, { savedAt: Date.now(), fixtures });
+          return fixtures;
+        }).finally(() => tableFixturesInFlight.delete(key));
+        tableFixturesInFlight.set(key, request);
+      }
+      await request;
+      cached = tableFixturesCache.get(key);
+    }
+    const projection = projectPremierLeagueTable(rows, cached!.fixtures);
+    if (!projection) return { standings: rows, provisional: false, liveAvailable: false };
+    return { ...projection, liveAvailable: true, asOf: new Date(cached!.savedAt).toISOString() };
+  } catch (error) {
+    console.warn("[standings] live projection unavailable:", error instanceof Error ? error.message : String(error));
+    return { standings: rows, provisional: false, liveAvailable: false };
+  }
+}
+
 export async function fetchApiFootballTeamStanding(teamName: string) {
   const team = await resolveApiFootballTeam(teamName);
   if (!team?.team.id) return null;
@@ -419,12 +452,16 @@ export async function fetchApiFootballTeamStanding(teamName: string) {
   })[0];
   const season = preferred?.seasons?.find((item) => item.current)?.year;
   if (!preferred || !season) return null;
-  const standings = await fetchApiFootballStandings(preferred.league.id, season);
+  const table = await fetchLiveStandings(preferred.league.id, season);
+  const standings = table.standings;
   const standing = standings.find((row) => row.teamId === team.team.id);
   return standing ? {
     league: preferred.league.name,
     country: preferred.country.name,
     season,
+    provisional: table.provisional,
+    liveAvailable: table.liveAvailable,
+    asOf: table.asOf,
     standing,
   } : null;
 }

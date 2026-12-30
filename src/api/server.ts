@@ -270,8 +270,8 @@ export function startApiServer(port: number, host = "0.0.0.0") {
           sendJson(res, 400, { error: "Valid league and season are required" });
           return;
         }
-        const standings = await getStandingsPayload(leagueId, season);
-        sendJson(res, 200, { standings }, { "Cache-Control": "public, max-age=300" });
+        const table = await getStandingsPayload(leagueId, season);
+        sendJson(res, 200, table, { "Cache-Control": "public, max-age=20" });
       } catch (err) {
         console.error("[api] /api/standings failed:", err);
         sendJson(res, 502, { error: "Could not load standings" });

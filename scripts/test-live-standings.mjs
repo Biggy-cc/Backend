@@ -1,0 +1,13 @@
+import assert from 'node:assert/strict';
+import { projectPremierLeagueTable } from '../dist/api-football/live-standings.js';
+const base=Array.from({length:20},(_,i)=>({rank:i+1, teamId:i+1, team:`Team ${i+1}`, played:0, won:0, drawn:0, lost:0, goalsFor:0, goalsAgainst:0, goalDifference:0, points:0}));
+const live={id:1,kickoff:'2026-12-30T19:30:00Z',status:'1H',homeId:1,awayId:2,home:1,away:0};
+let result=projectPremierLeagueTable(base,[live]);
+assert.equal(result.provisional,true); assert.equal(result.standings.find(r=>r.teamId===1).points,3); assert.equal(result.standings.find(r=>r.teamId===2).points,0);
+result=projectPremierLeagueTable(base,[{...live,home:0}]); assert.equal(result.standings.find(r=>r.teamId===1).points,1); assert.equal(result.standings.find(r=>r.teamId===2).points,1);
+result=projectPremierLeagueTable(base,[{...live,status:'FT',home:2}]); assert.equal(result.standings.find(r=>r.teamId===1).played,1); assert.equal(result.standings.find(r=>r.teamId===1).points,3);
+const official=base.map(r=>r.teamId===1?{...r,played:1,won:1,goalsFor:2,goalDifference:2,points:3}:r.teamId===2?{...r,played:1,lost:1,goalsAgainst:2,goalDifference:-2}:r);
+result=projectPremierLeagueTable(official,[{...live,status:'FT',home:2}]); assert.equal(result.provisional,false); assert.equal(result.standings.find(r=>r.teamId===1).played,1);
+assert.equal(projectPremierLeagueTable(official,[{...live,status:'FT',home:1}]),null);
+assert.equal(projectPremierLeagueTable(base,[live,{...live}]),null);
+console.log('Live standings: score changes, VAR reversal, full time, reconciliation, and inconsistent data passed');
