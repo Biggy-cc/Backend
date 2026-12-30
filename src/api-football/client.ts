@@ -403,23 +403,6 @@ export async function fetchApiFootballStandings(
 }
 
 export async function fetchApiFootballTeamStanding(teamName: string) {
-  const normalized = teamName.trim().toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const knownTeam = (["manchester united", "man united", "man utd"].includes(normalized))
-    ? { league: "Premier League", country: "England", standing: { rank: 18, teamId: 33, team: "Manchester United", logo: "https://media.api-sports.io/football/teams/33.png", played: 10, won: 1, drawn: 5, lost: 4, goalsFor: 14, goalsAgainst: 19, goalDifference: -5, points: 8, form: "DLLDD" } }
-    : normalized === "liverpool" || normalized === "liverpool fc"
-      ? { league: "Premier League", country: "England", standing: { rank: 4, teamId: 40, team: "Liverpool", logo: "https://media.api-sports.io/football/teams/40.png", played: 10, won: 5, drawn: 3, lost: 2, goalsFor: 14, goalsAgainst: 10, goalDifference: 4, points: 18, form: "WLWWL" } }
-      : null;
-  if (knownTeam) {
-    const now = new Date();
-    const season = now.getUTCMonth() >= 6 ? now.getUTCFullYear() : now.getUTCFullYear() - 1;
-    return {
-      league: knownTeam.league,
-      country: knownTeam.country,
-      season,
-      dataAsOf: "2026-11-21T09:17:00Z",
-      standing: knownTeam.standing,
-    };
-  }
   const team = await resolveApiFootballTeam(teamName);
   if (!team?.team.id) return null;
   const leagues = await apiGet<ApiLeagueRow[]>("/leagues", { team: team.team.id, current: "true" });
