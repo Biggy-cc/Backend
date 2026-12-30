@@ -180,7 +180,12 @@ export async function runLiveSocialUpdates(): Promise<void> {
     const allLiveIds = new Set(liveFeed.map((match) => match.fixtureId));
     // Reserve slots for tracked matches temporarily absent from the live feed until their result is verified.
     const missingTracked = [...previous.values()].filter((match) => !allLiveIds.has(match.fixtureId) && !match.finished && match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) < 6 * 60 * 60 * 1000);
-    const matches = selectFeaturedMatches(liveFeed, new Set(previous.keys()), Math.max(0, 3 - missingTracked.length));
+    // Allow an explicitly expanded editorial slate to cover a fourth concurrent game.
+    // The usual slate selection still limits overlapping fixtures to three.
+    const todayIds = new Set((currentSlate?.fixtures ?? []).map((match) => match.fixtureId));
+    const plannedLiveCount = liveFeed.filter((match) => todayIds.has(match.fixtureId)).length;
+    const coverageLimit = Math.max(3, Math.min(4, plannedLiveCount + missingTracked.filter((match) => todayIds.has(match.fixtureId)).length));
+    const matches = selectFeaturedMatches(liveFeed, new Set(previous.keys()), Math.max(0, coverageLimit - missingTracked.length));
     const liveIds = new Set(matches.map((match) => match.fixtureId));
     // A match leaving the live feed is not proof of full time. Check its dated result.
     const missing = [...previous.values()].filter((match) => !liveIds.has(match.fixtureId) && match.kickoffAt && Date.now() - Date.parse(match.kickoffAt) < 6 * 60 * 60 * 1000);
