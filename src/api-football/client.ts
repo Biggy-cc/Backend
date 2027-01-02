@@ -1288,6 +1288,15 @@ export async function fetchApiFootballSelectedMatch(fixtureId: number, options?:
   return { match: { ...match, selection: "selected_fixture" }, events, ...(eventsUnavailable ? { eventsUnavailable: true } : {}), asOf: new Date().toISOString() };
 }
 
+/** Match common provider short names to full club names without dropping city names. */
+export function matchesFixtureTeam(candidate: string, query: string): boolean {
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
+  const canonical = (value: string) => normalize(value).replace(/^(?:afc|fc) /, "").replace(/ (?:fc|afc|football club|town)$/, "").trim();
+  const name = normalize(candidate), wanted = normalize(query);
+  if (!name || !wanted) return false;
+  return name === wanted || canonical(name) === canonical(wanted) || (wanted.length >= 4 && name.includes(wanted));
+}
+
 /** Resolve the exact live fixture or most recent completed meeting, then fetch its events. */
 export async function fetchApiFootballMatchEvents(
   homeName: string,
@@ -1296,11 +1305,7 @@ export async function fetchApiFootballMatchEvents(
 ): Promise<{ match: Record<string, unknown>; events: ApiFixtureEvent[]; asOf: string } | { error: string }> {
   if (matchDate && !/^\d{4}-\d{2}-\d{2}$/.test(matchDate)) return { error: "Invalid match date; use YYYY-MM-DD." };
   const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim();
-  const matchesTeam = (candidate: string, query: string) => {
-    const name = normalize(candidate);
-    const wanted = normalize(query);
-    return name === wanted || (wanted.length >= 4 && name.includes(wanted));
-  };
+  const matchesTeam = matchesFixtureTeam;
   if (!homeName.trim() || !awayName.trim()) return { error: "Both teams are required to identify the match." };
 
   // A dated fixture already identifies both clubs together. Resolve that fixture
