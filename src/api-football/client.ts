@@ -1307,7 +1307,7 @@ export async function fetchApiFootballMatchEvents(
   // before searching club names, which can return ambiguous duplicate clubs.
   if (matchDate) {
     const fixtures = await fetchApiFootballScoresByDate(matchDate);
-    const candidates = fixtures.filter((match) => match.finished && (
+    const candidates = fixtures.filter((match) => (match.finished || new Set(["1H", "HT", "2H", "ET", "BT", "P", "LIVE"]).has(match.status.toUpperCase())) && (
       (matchesTeam(match.homeTeam, homeName) && matchesTeam(match.awayTeam, awayName)) ||
       (matchesTeam(match.homeTeam, awayName) && matchesTeam(match.awayTeam, homeName))
     ));
@@ -1316,11 +1316,11 @@ export async function fetchApiFootballMatchEvents(
       (normalize(match.homeTeam) === normalize(awayName) && normalize(match.awayTeam) === normalize(homeName))
     );
     const matches = exact.length ? exact : candidates;
-    if (matches.length > 1) return { error: "Multiple completed fixtures match that date; ask the user to clarify the competition." };
+    if (matches.length > 1) return { error: "Multiple fixtures match that date; ask the user to clarify the competition." };
     if (matches.length === 1) {
       const match = matches[0]!;
       const events = await fetchApiFootballFixtureEvents(match.fixtureId);
-      return { match: { ...match, id: match.fixtureId, selection: "dated_completed" }, events, asOf: new Date().toISOString() };
+      return { match: { ...match, id: match.fixtureId, selection: match.finished ? "dated_completed" : "dated_live" }, events, asOf: new Date().toISOString() };
     }
   }
 
