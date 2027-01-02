@@ -16,6 +16,6 @@ export function isParlayRequest(message: string, history: Array<{ role: "user" |
 }
 /** Recognize explicit match-stat requests and natural follow-ups about the play. */
 export function isMatchStatisticsRequest(message: string): boolean {
-  return /\b(?:stats?|statistics|player\s+ratings?|corners?|corner\s*kicks?|possession|shots?|fouls?|offsides?|passes|passing|pass\s+accuracy|saves?|yellow\s+cards?|red\s+cards?|who(?:'s| is) (?:dominating|creating (?:more )?chances)|which (?:team|side) (?:is |has been )?(?:dominating|creating (?:more )?chances))\b/i.test(message);
+  return /\b(?:stats?|statistics|ratings?|corners?|corner\s*kicks?|possession|shots?|fouls?|offsides?|passes|passing|pass\s+accuracy|saves?|yellow\s+cards?|red\s+cards?|who(?:'s| is) (?:dominating|creating (?:more )?chances)|which (?:team|side) (?:is |has been )?(?:dominating|creating (?:more )?chances))\b/i.test(message);
 }
 
