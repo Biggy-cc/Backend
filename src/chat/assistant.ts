@@ -6,6 +6,7 @@ import {
   fetchApiFootballMatchContext,
   fetchApiFootballMatchEvents,
   fetchApiFootballFixtureStatistics,
+  fetchApiFootballFixturePlayerStatistics,
   fetchApiFootballFixtureEvents,
   fetchApiFootballSelectedMatch,
   fetchApiFootballFixtureResearch,
@@ -19,7 +20,7 @@ import {
   fetchCompetitionSchedule,
 } from "../api-football/client.js";
 import { fetchResearchNews } from "../news/google.js";
-import { isParlayRequest, targetParlayOdds } from "./intents.js";
+import { isMatchStatisticsRequest, isParlayRequest, targetParlayOdds } from "./intents.js";
 import { selectMatchesForDate } from "./date-results.js";
 import { searchFootballMarkets } from "../polymarket/markets.js";
 import { sanitizeParlaySummary } from "./parlay-summary.js";
@@ -327,7 +328,7 @@ export function isParlayRevision(message: string, activeParlay?: ProposedParlay)
   return !!activeParlay && /\b(?:replace|swap|change|adjust|another|different|instead|remove|switch|alternative|alternatives|other|not|rather)\b/i.test(message);
 }
 
-async function runTool(name: string, rawArguments: string | undefined, selectedFixtureId?: number, parlayFixtures?: FixtureApiItem[], researched?: Set<string>, extra?: { injuries: ReturnType<typeof fetchFixtureInjuries>; news: Map<string, ReturnType<typeof fetchResearchNews>>; includeOdds: boolean }, timezone = "UTC", includeMatchStatistics = false): Promise<unknown> {
+async function runTool(name: string, rawArguments: string | undefined, selectedFixtureId?: number, parlayFixtures?: FixtureApiItem[], researched?: Set<string>, extra?: { injuries: ReturnType<typeof fetchFixtureInjuries>; news: Map<string, ReturnType<typeof fetchResearchNews>>; includeOdds: boolean }, timezone = "UTC", includeMatchStatistics = false, includePlayerStatistics = false): Promise<unknown> {
   if (name === "get_polymarket_football_markets") {
     const parsed = JSON.parse(rawArguments || "{}") as { team?: string; opponent?: string | null };
     if (!parsed.team?.trim()) return { error: "Ask the user which football team or match they mean." };
@@ -386,8 +387,11 @@ async function runTool(name: string, rawArguments: string | undefined, selectedF
     if ("error" in result || !includeMatchStatistics) return result;
     const id = Number(result.match.fixtureId ?? result.match.id);
     if (!Number.isSafeInteger(id) || id <= 0) return { ...result, statisticsUnavailable: true };
-    try { return { ...result, statistics: await fetchApiFootballFixtureStatistics(id) }; }
-    catch { return { ...result, statisticsUnavailable: true }; }
+    const [statistics, players] = await Promise.all([
+      fetchApiFootballFixtureStatistics(id).catch(() => null),
+      includePlayerStatistics ? fetchApiFootballFixturePlayerStatistics(id).catch(() => null) : Promise.resolve(undefined),
+    ]);
+    return { ...result, ...(statistics ? { statistics } : { statisticsUnavailable: true }), ...(includePlayerStatistics ? players ? { playerStatistics: players } : { playerStatisticsUnavailable: true } : {}) };
   }
   if (name === "get_team_schedule") {
     const parsed = JSON.parse(rawArguments || "{}") as { team?: string };
@@ -470,7 +474,8 @@ async function askBiggyInternal(
     /\b(?:\d+|one|two|three|four|five|six|seven|eight|nine|ten|match(?:es)?|game(?:s)?|result(?:s)?)\b/i.test(message);
   const asksDatedCompetitionMatches = /\b(?:yesterday|today|last night|\d{4}-\d{2}-\d{2}|\d{1,2}(?:st|nd|rd|th)?\s+(?:january|february|march|april|may|june|july|august|september|october|november|december))\b/i.test(message) && /\b(?:league|champions league|cup|epl|la liga|serie a|bundesliga|ligue 1)\b/i.test(message) && /\b(?:matches?|games?|results?|scores?|played|fixtures?)\b/i.test(message);
   const asksDatedTeamResult = /\b(?:yesterday|last night)\b/i.test(message) && /\b(?:play(?:ed)?|matches?|games?|results?|scores?)\b/i.test(message);
-  const asksMatchStatistics = /\b(?:corners?|corner\s*kicks?|possession|shots?|fouls?|offsides?)\b/i.test(message);
+  const asksMatchStatistics = isMatchStatisticsRequest(message);
+  const asksPlayerStatistics = asksMatchStatistics && /\b(?:players?|goalkeepers?|keepers?|individual|ratings?)\b/i.test(message);
   const asksMatchRecheck = history.length > 0 && /\b(?:check|verify|sure|recheck)\b/i.test(message) && /\b(?:details?|match|score|result|again)\b/i.test(message);
   const asksCompetitionSchedule = /\b(?:next|upcoming|schedule|shedule|fixtures?|when|plays?)\b/i.test(message) && /\b(?:league|cup|epl|ucl|la liga|serie a|bundesliga|ligue 1)\b/i.test(message) && !/\b(?:yesterday|last night|previous|results?|played)\b/i.test(message);
   const requiresMatchEvents = /\b(?:who\s+(?:has\s+)?scored|who(?:'s|\s+is)\s+scored|goalscorers?|goal\s*scorers?|who\s+got\s+the\s+goals?|match\s+events|red\s+cards?)\b/i.test(message);
@@ -538,7 +543,7 @@ async function askBiggyInternal(
       "A follow-up changing only a competition, such as 'what of Premier League?', continues the previous Polymarket question. Identify relevant fixtures first and search their actual team names; the market tool searches teams, not competitions. Only claim matches were checked when their searches returned results; if you cannot cover every fixture, say which ones were checked and invite the user to name a match.",
       "When the user asks for odds, including misspellings like 'ods' or a correction such as 'I mean match odds', answer the odds request in the context of the match they were discussing. Use get_match_odds unless verified odds data is supplied. Never substitute the score for the odds. Clearly label live versus pre-match, report only active prices without displaying bookmaker names, and state the retrieval or provider-update time in the user's timezone. If prices are missing, suspended or the provider failed, say so without inventing prices or treating pre-match prices as live.",
       ...(selectedOddsContext ? ["Verified selected-fixture odds data is supplied with the conversation. Use that data directly for this odds request; do not call get_match_odds again."] : []),
-      "Use get_match_events for goalscorers, assists, cards, corners, shots and match events, including contextual follow-ups and requests to check details. For corners, shots and possession use its statistics field; events alone do not contain corner totals. Resolve both teams from conversation, and if the matchup is unclear ask. Distinguish missing coverage from zero. Never invent results or scorers or claim to have checked details without a tool result.",
+      "Use get_match_events for goalscorers, assists, cards, corners, shots and match events, including contextual follow-ups and requests to check details. For corners, shots and possession use its statistics field; events alone do not contain corner totals. For explicit player statistics or ratings use the playerStatistics field. If asked who is dominating, explain what the available numbers actually show rather than asserting dominance from possession alone. Resolve both teams from conversation, and if the matchup is unclear ask. Distinguish missing coverage from zero. Never invent results or scorers or claim to have checked details without a tool result.",
       "For a follow-up like 'check again', preserve the most recently discussed match and its date from the conversation. Pass both full team names and the date to get_match_events. A failed lookup alone does not disprove a previously reported result; explain the lookup failure without claiming the score was wrong or asking which team when context already identifies it.",
       "For a match summary, use get_match_events to identify whether the match is live or the most recent completed meeting and include available goalscorers and minutes. If the user requests a specific past date, pass it as matchDate; never replace it with a different fixture. If event coverage is empty or unavailable, say so without guessing.",
       "For a verified 0–0 match, do not add a warning about unavailable goalscorers: the score already establishes that no goals were scored. If asked about cards or other events and event data is unavailable, say so.",
@@ -598,7 +603,7 @@ async function askBiggyInternal(
       ? { tool_choice: { type: "function", name: "get_team_lineup" } }
       : !requiresParlayApproval && !selectedOddsContext && asksMatchOdds
       ? { tool_choice: { type: "function", name: "get_match_odds" } }
-      : !requiresParlayApproval && !selectedMatchContext && (asksMatchSummary || requiresMatchEvents || asksMatchStatistics || asksMatchRecheck) && (history.length > 0 || /\b(?:vs\.?|versus)\b/i.test(message))
+      : !requiresParlayApproval && !selectedMatchContext && (asksMatchSummary || requiresMatchEvents || asksMatchStatistics || asksMatchRecheck) && (selectedFixtureId || history.length > 0 || /\b(?:vs\.?|versus)\b/i.test(message))
       ? { tool_choice: { type: "function", name: "get_match_events" } }
       : !requiresParlayApproval && (asksDatedCompetitionMatches || asksDatedTeamResult)
       ? { tool_choice: { type: "function", name: "get_matches_by_date" } }
@@ -688,7 +693,7 @@ async function askBiggyInternal(
           };
         }
         try {
-          const result = await runTool(call.name ?? "", call.arguments, selectedFixtureId, parlayFixtures, researchedFixtures, extra, timezone, asksMatchStatistics);
+            const result = await runTool(call.name ?? "", call.arguments, selectedFixtureId, parlayFixtures, researchedFixtures, extra, timezone, asksMatchStatistics, asksPlayerStatistics);
           if (call.name === "get_team_lineup" && result && typeof result === "object" && "fallbackReport" in result) {
             const report = result.fallbackReport as { sources?: Array<{ title: string; url: string }> };
             if (report.sources) lineupSources = report.sources;

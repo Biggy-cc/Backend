@@ -1201,6 +1201,24 @@ const fixtureEventsCache = new Map<number, { savedAt: number; events: ApiFixture
 const fixtureEventsInFlight = new Map<number, Promise<ApiFixtureEvent[]>>();
 const fixtureStatisticsCache = new Map<number, { savedAt: number; rows: unknown[] }>();
 const fixtureStatisticsInFlight = new Map<number, Promise<unknown[]>>();
+const fixturePlayerStatisticsCache = new Map<number, { savedAt: number; rows: unknown[] }>();
+const fixturePlayerStatisticsInFlight = new Map<number, Promise<unknown[]>>();
+
+/** Player match stats share one provider request across concurrent chat users. */
+export async function fetchApiFootballFixturePlayerStatistics(fixtureId: number): Promise<unknown[]> {
+  const cached = fixturePlayerStatisticsCache.get(fixtureId);
+  if (cached && Date.now() - cached.savedAt < 60_000) return cached.rows;
+  const pending = fixturePlayerStatisticsInFlight.get(fixtureId);
+  if (pending) return pending;
+  const request = apiGet<unknown[]>("/fixtures/players", { fixture: fixtureId }).then((rows) => {
+    const result = Array.isArray(rows) ? rows : [];
+    fixturePlayerStatisticsCache.set(fixtureId, { savedAt: Date.now(), rows: result });
+    if (fixturePlayerStatisticsCache.size > 500) fixturePlayerStatisticsCache.delete(fixturePlayerStatisticsCache.keys().next().value!);
+    return result;
+  });
+  fixturePlayerStatisticsInFlight.set(fixtureId, request);
+  try { return await request; } finally { fixturePlayerStatisticsInFlight.delete(fixtureId); }
+}
 
 export async function fetchApiFootballFixtureStatistics(fixtureId: number): Promise<unknown[]> {
   const cached = fixtureStatisticsCache.get(fixtureId);

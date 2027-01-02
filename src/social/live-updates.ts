@@ -105,11 +105,26 @@ export function matchStatistic(current: ApiFootballScore, rows: unknown[]): stri
   const home = teams.find((row) => clubName(row.team?.name ?? "") === clubName(current.homeTeam));
   const away = teams.find((row) => clubName(row.team?.name ?? "") === clubName(current.awayTeam));
   const value = (team: TeamStats | undefined, name: string) => team?.statistics?.find((item) => item.type?.toLowerCase() === name)?.value;
-  const homeShots = value(home, "shots on goal"), awayShots = value(away, "shots on goal");
-  if (typeof homeShots === "number" && Number.isFinite(homeShots) && typeof awayShots === "number" && Number.isFinite(awayShots)) return `Shots on target: ${current.homeTeam} ${homeShots}–${awayShots} ${current.awayTeam}.`;
-  const homePossession = value(home, "ball possession"), awayPossession = value(away, "ball possession");
-  if (typeof homePossession === "string" && /^\d{1,3}%$/.test(homePossession) && typeof awayPossession === "string" && /^\d{1,3}%$/.test(awayPossession)) return `Possession: ${current.homeTeam} ${homePossession}, ${current.awayTeam} ${awayPossession}.`;
-  return null;
+  const numeric = (input: unknown, percent = false): number | null => {
+    if (typeof input !== "number" && (typeof input !== "string" || !(percent ? /^\d{1,3}%$/ : /^\d+$/).test(input))) return null;
+    const n = typeof input === "number" ? input : Number(input.replace("%", ""));
+    return Number.isFinite(n) && n >= 0 && (!percent || n <= 100) ? n : null;
+  };
+  const options = [
+    { type: "shots on goal", label: "Shots on target", threshold: 2, percent: false },
+    { type: "ball possession", label: "Possession", threshold: 10, percent: true },
+    { type: "corner kicks", label: "Corners", threshold: 3, percent: false },
+    { type: "goalkeeper saves", label: "Saves", threshold: 2, percent: false },
+    { type: "total shots", label: "Total shots", threshold: 4, percent: false },
+  ].flatMap(option => {
+    const h = numeric(value(home, option.type), option.percent);
+    const a = numeric(value(away, option.type), option.percent);
+    return h === null || a === null ? [] : [{ ...option, home: h, away: a }];
+  });
+  const chosen = options.find(option => Math.abs(option.home - option.away) >= option.threshold) ?? options[0];
+  if (!chosen) return null;
+  if (chosen.percent) return `${chosen.label}: ${current.homeTeam} ${chosen.home}%, ${current.awayTeam} ${chosen.away}%.`;
+  return `${chosen.label}: ${current.homeTeam} ${chosen.home}–${chosen.away} ${current.awayTeam}.`;
 }
 export function scoreUpdate(previousScore: ApiFootballScore | undefined, current: ApiFootballScore, events: MatchEvent[] = [], statistics: unknown[] = []): { key: string; text: string } | null {
   if (!previousScore || !current.scoreAvailable || !previousScore.scoreAvailable || !isFeaturedMatch(current)) return null;
@@ -270,7 +285,7 @@ export async function runLiveSocialUpdates(): Promise<void> {
       // Fetch events only for a detected update, and never hold up a post indefinitely.
       const [events, statistics] = await Promise.all([
         match.home + match.away > 0 || isCorrection ? Promise.race([fetchApiFootballFixtureEvents(match.fixtureId, 15_000).catch(() => []), new Promise<MatchEvent[]>((resolve) => setTimeout(() => resolve([]), isCorrection ? 2500 : 5000))]) : Promise.resolve([]),
-        !isCorrection && (match.finished || match.status.toUpperCase() === "HT") ? Promise.race([fetchApiFootballFixtureStatistics(match.fixtureId).catch(() => []), new Promise<unknown[]>((resolve) => setTimeout(() => resolve([]), 2500))]) : Promise.resolve([]),
+        !isCorrection && (match.finished || match.status.toUpperCase() === "HT") ? Promise.race([fetchApiFootballFixtureStatistics(match.fixtureId).catch(() => []), new Promise<unknown[]>((resolve) => setTimeout(() => resolve([]), 4500))]) : Promise.resolve([]),
       ]);
       if (!isCorrection && match.finished && match.home + match.away > 0 && graphicGoals(match, events).length !== match.home + match.away) {
         const started = finalEventWait.get(match.fixtureId) ?? Date.now();
